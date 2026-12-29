@@ -1,0 +1,12 @@
+services:
+  treat-time:
+    image: ghcr.io/pat-e/treat-time:latest
+    container_name: treat-time
+    restart: unless-stopped
+    ports:
+      - "8080:8080"
+    volumes:
+      - treat-time-data:/data
+
+volumes:
+  treat-time-data:
