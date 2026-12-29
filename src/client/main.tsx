@@ -2,6 +2,7 @@ import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { App } from './App';
 import { CatMascot } from './components/CatMascot';
+import { isStandalone } from './state/platform';
 import './styles/main.css';
 
 createRoot(document.getElementById('root')!).render(
@@ -14,7 +15,8 @@ createRoot(document.getElementById('root')!).render(
   </StrictMode>,
 );
 
-if (import.meta.env.PROD && 'serviceWorker' in navigator) {
+// The mobile apps bring all files along, so there is nothing to cache.
+if (import.meta.env.PROD && !isStandalone() && 'serviceWorker' in navigator) {
   window.addEventListener('load', () => {
     navigator.serviceWorker.register('/sw.js').catch((error: unknown) => {
       console.warn('Service worker registration failed', error);

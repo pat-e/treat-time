@@ -7,6 +7,9 @@ src/dist/
 src/data/
 src/tests/
 src/scripts/
+src/android/
+src/ios/
+src/capacitor.config.ts
 **/.env*
 **/*.db*
 **/*.log

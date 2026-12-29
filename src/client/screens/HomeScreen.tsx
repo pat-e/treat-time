@@ -18,6 +18,7 @@ interface Props {
   onProfile: (profile: ProfileSummary) => void;
   onSwitch: () => Promise<void>;
   onReset: () => Promise<void>;
+  onServerChange: () => void;
 }
 
 const LINES = ['Purrrr…', 'Treats, please!', 'Scritches accepted.', 'Mrrrow!', 'Is it treat time?'];
@@ -32,6 +33,7 @@ export function HomeScreen({
   onProfile,
   onSwitch,
   onReset,
+  onServerChange,
 }: Props) {
   const [guide, setGuide] = useState(false);
   const [settings, setSettings] = useState(false);
@@ -146,10 +148,12 @@ export function HomeScreen({
         <SettingsModal
           profile={profile}
           muted={save.settings.muted}
+          status={status}
           onToggleMute={onToggleMute}
           onProfile={onProfile}
           onSwitch={onSwitch}
           onReset={onReset}
+          onServerChange={onServerChange}
           onClose={() => setSettings(false)}
         />
       )}

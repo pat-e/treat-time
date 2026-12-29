@@ -1,5 +1,11 @@
-import { emptySave, mergeSaves, type SaveData, type Session } from '../../server/saveSchema';
-import { ApiError, api } from './api';
+import {
+  clearProgress,
+  emptySave,
+  mergeSaves,
+  type SaveData,
+} from '../../server/saveSchema';
+import { ApiError, api, isUnreachable, type ClientSession } from './api';
+import { isStandalone } from './platform';
 import { readLocalSave, writeLocalSave } from './storage';
 
 export type SyncStatus = 'synced' | 'saving' | 'offline';
@@ -16,7 +22,7 @@ interface Options {
   /** Save that came with the session, or `null` when the server could not be reached. */
   remote: SaveData | null;
   /** Called with every fresh session, e.g. after a device was unlinked or a cat was renamed. */
-  onSession: (session: Session) => void;
+  onSession: (session: ClientSession) => void;
 }
 
 const PUSH_DELAY = 400;
@@ -68,7 +74,8 @@ export class SaveSync {
     document.addEventListener('visibilitychange', this.onVisibility);
     if (this.snapshot.status === 'offline') {
       this.wantPull = true;
-      this.schedule(this.retryDelay);
+      // The mobile apps open at once with what they have, before they ask the home server.
+      this.schedule(isStandalone() ? 0 : this.retryDelay);
     } else if (this.dirty) this.schedule(PUSH_DELAY);
   }
 
@@ -99,10 +106,23 @@ export class SaveSync {
     if (this.snapshot.status !== 'offline' || !this.timer) this.schedule(PUSH_DELAY);
   };
 
-  /** Starts over on every device. Needs the server, so it rejects while that is unreachable. */
+  /**
+   * Starts over on every device. The website needs the server for that, so it rejects while that is
+   * unreachable. The mobile apps reset themselves and pass the new epoch on with the next upload.
+   */
   async reset(): Promise<void> {
-    const remote = await api.resetProgress(this.profileId);
-    this.adopt(remote);
+    try {
+      this.adopt(await api.resetProgress(this.profileId));
+    } catch (error) {
+      if (!isStandalone() || !isUnreachable(error)) throw error;
+      this.update(clearProgress);
+    }
+  }
+
+  /** Fetches the session again, e.g. from a home server that was just connected. */
+  reload(): void {
+    this.wantPull = true;
+    this.schedule(0);
   }
 
   private set(patch: Partial<SyncSnapshot>): void {

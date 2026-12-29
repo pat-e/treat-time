@@ -2,6 +2,7 @@ import express, { type NextFunction, type Request, type Response } from 'express
 import fs from 'node:fs';
 import path from 'node:path';
 import { adminRouter, requireAdmin, type AdminCredentials } from './admin.js';
+import { appCors, isAppOrigin } from './cors.js';
 import { NameTakenError, type Store } from './db.js';
 import { describeDevice } from './device.js';
 import {
@@ -39,15 +40,18 @@ export function createApp({
     next();
   });
 
+  app.use(['/api', '/healthz'], appCors);
+
   const api = express.Router();
   api.use((_req, res, next) => {
     res.setHeader('Cache-Control', 'no-store');
     next();
   });
   // Browsers attach remembered admin credentials to requests from any website, so other sites
-  // must not be able to trigger changes.
+  // must not be able to trigger changes. The mobile apps are cross-site too, but never use /admin.
   api.use((req, res, next) => {
-    if (req.method !== 'GET' && req.get('sec-fetch-site') === 'cross-site') {
+    const trusted = isAppOrigin(req) && !/^\/admin(\/|$)/i.test(req.path);
+    if (req.method !== 'GET' && req.get('sec-fetch-site') === 'cross-site' && !trusted) {
       res.status(403).json({ error: 'Cross-site request refused' });
       return;
     }

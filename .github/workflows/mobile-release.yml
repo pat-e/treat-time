@@ -1,0 +1,305 @@
+# Build the optional standalone apps and publish them as a GitHub Release.
+# The Docker image is the main way to run Treat Time and has its own workflow: publish.yml.
+#
+# A git tag v1.2.3 publishes a release with:
+#   treat-time-1.2.3-android.apk
+#   treat-time-1.2.3-ios-unsigned.ipa
+#   SHA256SUMS.txt
+# Started by hand, it only builds both apps and keeps them as workflow artifacts.
+#
+# Optional secrets, so that a new APK can be installed over the previous one:
+#   ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS, ANDROID_KEY_PASSWORD
+# Without them, each APK is signed with a temporary key. See docs/mobile-apps.md.
+
+name: Mobile apps
+run-name: Mobile apps (${{ github.ref_name }})
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CAPACITOR_TELEMETRY: 0
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: src
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+
+      - name: Set up Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: src/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      # The release tag, or package.json for builds without one. Fails on tags like v1 or vNext.
+      - name: Determine version
+        id: version
+        shell: bash # with pipefail
+        run: |
+          if [ "$GITHUB_REF_TYPE" = tag ]; then
+            version="$GITHUB_REF_NAME"
+          else
+            version="$(node -p 'require("./package.json").version')"
+          fi
+          node --input-type=module - "$version" <<'EOF' | tee -a "$GITHUB_OUTPUT"
+          import { parseVersion } from './scripts/mobile-prepare.mjs';
+          console.log(`version=${parseVersion(process.argv[2]).name}`);
+          EOF
+
+      - name: Type check
+        run: npm run typecheck
+
+      - name: Test
+        run: npm test
+
+      - name: Build standalone client
+        run: npm run build:standalone
+
+  build-android:
+    needs: test
+    runs-on: ubuntu-latest
+    env:
+      VERSION: ${{ needs.test.outputs.version }}
+    outputs:
+      signing: ${{ steps.sign.outputs.signing }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+
+      - name: Set up Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: src/package-lock.json
+
+      - name: Set up Java
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: 17
+
+      # The runner brings the SDK along. This only adds what a new runner image may lack.
+      - name: Set up Android SDK
+        run: |
+          set +o pipefail # yes is stopped by a closed pipe
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" \
+            "platforms;android-34" "build-tools;34.0.0" > /dev/null
+
+      - name: Install dependencies
+        working-directory: src
+        run: npm ci
+
+      # Builds the client, runs `cap add android`, and applies icons, version, and settings.
+      - name: Generate Android project
+        working-directory: src
+        run: npm run mobile:prepare:android -- --version "$VERSION"
+
+      - name: Build APK
+        working-directory: src/android
+        run: ./gradlew --no-daemon assembleRelease
+
+      - name: Sign APK
+        id: sign
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD || secrets.ANDROID_KEYSTORE_PASSWORD }}
+        run: |
+          set -euo pipefail
+          tools="$ANDROID_HOME/build-tools/34.0.0"
+          keystore="$RUNNER_TEMP/release.jks"
+          aligned="$RUNNER_TEMP/aligned.apk"
+          apk="treat-time-${VERSION}-android.apk"
+          trap 'rm -f "$keystore" "$aligned"' EXIT
+
+          if [ -n "$ANDROID_KEYSTORE_BASE64" ]; then
+            printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$keystore"
+            echo "signing=persistent" >> "$GITHUB_OUTPUT"
+          else
+            KEY_ALIAS=temporary
+            KEYSTORE_PASSWORD="$(openssl rand -hex 24)"
+            KEY_PASSWORD="$KEYSTORE_PASSWORD"
+            export KEYSTORE_PASSWORD KEY_PASSWORD
+            keytool -genkeypair -keystore "$keystore" -alias "$KEY_ALIAS" \
+              -keyalg RSA -keysize 4096 -validity 10000 -dname "CN=Treat Time (temporary key)" \
+              -storepass:env KEYSTORE_PASSWORD -keypass:env KEY_PASSWORD
+            echo "signing=temporary" >> "$GITHUB_OUTPUT"
+            echo "::notice title=APK signed with a temporary key::It cannot be installed over an earlier version. Add the ANDROID_KEYSTORE_* and ANDROID_KEY_* secrets to use the same key for every release, see docs/mobile-apps.md."
+          fi
+
+          "$tools/zipalign" -f -p 4 \
+            src/android/app/build/outputs/apk/release/app-release-unsigned.apk "$aligned"
+          "$tools/apksigner" sign --ks "$keystore" --ks-key-alias "$KEY_ALIAS" \
+            --ks-pass env:KEYSTORE_PASSWORD --key-pass env:KEY_PASSWORD \
+            --v4-signing-enabled false --out "$apk" "$aligned"
+          "$tools/apksigner" verify --verbose --print-certs "$apk"
+
+      - name: Upload APK
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: android
+          path: treat-time-${{ env.VERSION }}-android.apk
+          if-no-files-found: error
+
+  build-ios:
+    needs: test
+    runs-on: macos-latest
+    env:
+      VERSION: ${{ needs.test.outputs.version }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+
+      - name: Set up Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: src/package-lock.json
+
+      - name: Show Xcode and CocoaPods versions
+        run: |
+          xcodebuild -version
+          pod --version
+
+      - name: Install dependencies
+        working-directory: src
+        run: npm ci
+
+      # Builds the client, runs `cap add ios`, and applies icons, version, and settings.
+      - name: Generate Xcode project
+        working-directory: src
+        run: npm run mobile:prepare:ios -- --version "$VERSION"
+
+      - name: Build app without signing
+        working-directory: src/ios/App
+        run: |
+          xcodebuild build \
+            -workspace App.xcworkspace \
+            -scheme App \
+            -sdk iphoneos \
+            -configuration Release \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath "$RUNNER_TEMP/xcode" \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY=""
+
+      # An .ipa is a zip file with the app inside of a folder called Payload.
+      - name: Package IPA
+        run: |
+          set -euo pipefail
+          app="$RUNNER_TEMP/xcode/Build/Products/Release-iphoneos/App.app"
+          plutil -p "$app/Info.plist"
+          test -f "$app/public/index.html"
+          mkdir -p "$RUNNER_TEMP/ipa/Payload"
+          cp -R "$app" "$RUNNER_TEMP/ipa/Payload/"
+          cd "$RUNNER_TEMP/ipa"
+          zip -qry "$GITHUB_WORKSPACE/treat-time-${VERSION}-ios-unsigned.ipa" Payload
+
+      - name: Upload IPA
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ios
+          path: treat-time-${{ env.VERSION }}-ios-unsigned.ipa
+          if-no-files-found: error
+
+  release:
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    needs: [test, build-android, build-ios]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      VERSION: ${{ needs.test.outputs.version }}
+      SIGNING: ${{ needs.build-android.outputs.signing }}
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: Download APK and IPA
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          path: files
+          merge-multiple: true
+
+      - name: Write checksums
+        working-directory: files
+        run: |
+          sha256sum \
+            "treat-time-${VERSION}-android.apk" \
+            "treat-time-${VERSION}-ios-unsigned.ipa" | tee SHA256SUMS.txt
+
+      - name: Write release notes
+        run: |
+          docs="https://github.com/${GITHUB_REPOSITORY}/blob/${GITHUB_REF_NAME}/docs"
+          image="ghcr.io/${GITHUB_REPOSITORY,,}:${VERSION}"
+          cat > notes.md <<EOF
+          ## Recommended: Docker + web app
+
+          Treat Time is made to run on your own server. The web app installs on iPhone, iPad, Android, and desktop, and keeps the whole household in sync:
+
+          \`\`\`sh
+          docker pull ${image}
+          \`\`\`
+
+          See the [Quick start](https://github.com/${GITHUB_REPOSITORY}#quick-start). The files below are an optional extra for devices that should play without a server. They work fully offline and can sync with your server if you want ([details](${docs}/mobile-apps.md)).
+
+          ## Android
+
+          1. Download \`treat-time-${VERSION}-android.apk\` on your device and open it.
+          2. Allow installs from your browser or file manager when Android asks, then tap **Install**.
+
+          EOF
+          if [ "$SIGNING" = temporary ]; then
+            cat >> notes.md <<EOF
+          > [!NOTE]
+          > This APK is signed with a temporary key, so it cannot be installed over an earlier version. Uninstalling the earlier version **deletes its savegames**: connect a home server in the settings first to keep them.
+
+          EOF
+          fi
+          cat >> notes.md <<EOF
+          ## iPhone and iPad
+
+          > [!WARNING]
+          > **\`treat-time-${VERSION}-ios-unsigned.ipa\` is not signed. iOS refuses to install it as it is.** You need one of these:
+          >
+          > - **AltStore, SideStore, or Sideloadly** with a free Apple ID. The app **stops opening after 7 days** unless you refresh it.
+          > - **TrollStore or a jailbreak**, on the few iOS versions that support them.
+          > - **A paid Apple Developer account**, to re-sign the file or to build the app in Xcode.
+          >
+          > For everyone else: open your server in Safari and choose **Share → Add to Home Screen**. That is free and never expires.
+
+          EOF
+          cat notes.md >> "$GITHUB_STEP_SUMMARY"
+
+      # Running the workflow again for the same tag replaces the files of the existing release.
+      - name: Publish release
+        run: |
+          set -euo pipefail
+          if gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" files/* --clobber
+            gh release edit "$GITHUB_REF_NAME" --notes-file notes.md
+          else
+            options=(--verify-tag --title "Treat Time ${VERSION}" --notes-file notes.md)
+            # v1.2.3-beta.1 must not become the latest release.
+            case "$VERSION" in *-*) options+=(--prerelease) ;; esac
+            gh release create "$GITHUB_REF_NAME" files/* "${options[@]}"
+          fi

@@ -1,10 +1,5 @@
 import { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
-import {
-  MAX_LEVEL,
-  type ProfileSummary,
-  type SaveData,
-  type Session,
-} from '../server/saveSchema';
+import { MAX_LEVEL, type ProfileSummary, type SaveData } from '../server/saveSchema';
 import { sound } from './audio/sound';
 import { CatMascot } from './components/CatMascot';
 import { CampaignScreen } from './screens/CampaignScreen';
@@ -12,9 +7,10 @@ import { EndlessScreen } from './screens/EndlessScreen';
 import { HomeScreen } from './screens/HomeScreen';
 import { MapScreen } from './screens/MapScreen';
 import { PlayerScreen } from './screens/PlayerScreen';
-import { api } from './state/api';
+import { api, type ClientSession } from './state/api';
+import { isStandalone } from './state/platform';
 import { SaveSync } from './state/saveSync';
-import { cacheProfile, readCachedProfile } from './state/storage';
+import { cacheProfile, readCachedProfile, readServerUrl } from './state/storage';
 
 function Loading() {
   return (
@@ -34,15 +30,25 @@ type View =
 export function App() {
   const [view, setView] = useState<View>({ name: 'loading' });
 
-  const showSession = useCallback((session: Session): void => {
+  const showSession = useCallback((session: ClientSession): void => {
     setView(
       session.profile
-        ? { name: 'playing', profile: session.profile, remote: session.save }
+        ? {
+            name: 'playing',
+            profile: session.profile,
+            remote: session.offline ? null : session.save,
+          }
         : { name: 'picking', profiles: session.profiles, offline: false },
     );
   }, []);
 
   const load = useCallback(async (): Promise<void> => {
+    // Away from home, waiting for the home server would only delay the game. SaveSync asks it.
+    const known = isStandalone() && readServerUrl() ? readCachedProfile() : null;
+    if (known) {
+      setView({ name: 'playing', profile: known, remote: null });
+      return;
+    }
     try {
       showSession(await api.session());
     } catch {
@@ -109,7 +115,7 @@ type Screen =
 interface PlayerProps {
   profile: ProfileSummary;
   remote: SaveData | null;
-  onSession: (session: Session) => void;
+  onSession: (session: ClientSession) => void;
   onProfile: (profile: ProfileSummary) => void;
 }
 
@@ -170,6 +176,7 @@ function Player({ profile, remote, onSession, onProfile }: PlayerProps) {
           onProfile={onProfile}
           onSwitch={async () => onSession(await api.unlink())}
           onReset={() => sync.reset()}
+          onServerChange={() => sync.reload()}
         />
       );
     case 'map':

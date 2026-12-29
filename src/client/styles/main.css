@@ -455,6 +455,10 @@ svg {
   translate: 26px 0;
 }
 
+.server-url {
+  overflow-wrap: anywhere;
+}
+
 .danger-zone {
   margin-top: 22px;
   padding: 14px;

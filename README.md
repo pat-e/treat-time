@@ -42,6 +42,7 @@ Every setting has a default, so no `.env` file is required. To protect `/admin` 
 - [How to play](docs/gameplay.md) — Chains, loops, boosters, obstacles, villains, and game modes
 - [Configuration & household](docs/configuration.md) — Environment variables, `./data`, device sync, resets, and `/admin`
 - [Reverse proxy & Home Screen](docs/reverse-proxy.md) — HTTPS with Nginx Proxy Manager, installing on iPhone and iPad, and the health check
+- [Android & iOS apps](docs/mobile-apps.md) — Optional standalone apps that play offline, with or without your server
 - [Building & testing from source](docs/development.md) — Local Docker builds, the test suite in `src/`, and the API
 
 ## License

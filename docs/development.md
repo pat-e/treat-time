@@ -32,17 +32,28 @@ npm start          # serve the production build on port 8080
 
 `npm run calibrate` prints new move limits and star scores after you edit a handmade level. `npm run icons` redraws the app icons.
 
+The optional [mobile apps](mobile-apps.md) wrap the same client with Capacitor:
+
+```sh
+npm run build:standalone        # offline client, replaces dist/client until the next npm run build
+npm run mobile:prepare:android  # generates src/android with icons, version, and settings
+npm run mobile:prepare:ios      # generates src/ios, needs a Mac with Xcode and CocoaPods to build
+```
+
+Both native projects are generated and ignored by Git. Change [mobile-prepare.mjs](../src/scripts/mobile-prepare.mjs) or [capacitor.config.ts](../src/capacitor.config.ts) instead of editing them.
+
 | Path | Contents |
 | --- | --- |
 | `src/client/engine/` | Game rules, levels, and the balancing bot, free of UI code |
 | `src/client/components/`, `screens/` | React interface and SVG artwork |
 | `src/client/audio/` | Web Audio synthesizer |
-| `src/client/state/` | Turn animation, API client, and save sync |
+| `src/client/state/` | Turn animation, API client, save sync, and the offline storage of the mobile apps |
 | `src/client/admin/` | Household admin panel |
 | `src/server/` | Express API, SQLite storage, and the save format shared with the client |
+| `src/scripts/` | Icons, level balancing, and the setup of the native projects |
 | `src/tests/` | Vitest suites |
 
-Every push to `main` and every `v*` tag is tested and then published to `ghcr.io/pat-e/treat-time` by [GitHub Actions](../.github/workflows/publish.yml).
+Every push to `main` and every `v*` tag is tested and then published to `ghcr.io/pat-e/treat-time` by [GitHub Actions](../.github/workflows/publish.yml). A `v*` tag also builds the mobile apps and attaches them to a GitHub Release ([workflow](../.github/workflows/mobile-release.yml)).
 
 ## API
 
@@ -64,3 +75,5 @@ Every push to `main` and every `v*` tag is tested and then published to `ghcr.io
 | `POST /api/admin/profiles/:id/unlink` | Unlink all devices of a player |
 
 Devices identify themselves with the `treat_time_device` cookie or the `X-Device-Token` header. A savegame whose `resetEpoch` is missing or older than the stored one cannot change progress.
+
+The mobile apps call the API from `capacitor://localhost`, `ionic://localhost`, `http://localhost`, or `https://localhost`. Only these origins get CORS headers, without credentials, and they cannot use admin actions.

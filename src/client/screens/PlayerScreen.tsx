@@ -1,15 +1,15 @@
 import { useState } from 'react';
-import type { ProfileSummary, Session } from '../../server/saveSchema';
+import type { ProfileSummary } from '../../server/saveSchema';
 import { Star } from '../components/art';
 import { CatMascot } from '../components/CatMascot';
 import { PlayerForm, messageOf } from '../components/PlayerForm';
 import { Button, Modal } from '../components/ui';
-import { api } from '../state/api';
+import { api, type ClientSession } from '../state/api';
 
 interface Props {
   profiles: ProfileSummary[];
   offline: boolean;
-  onSession: (session: Session) => void;
+  onSession: (session: ClientSession) => void;
   onRetry: () => void;
 }
 

@@ -88,6 +88,14 @@ export function emptySave(): SaveData {
   };
 }
 
+/** Clears levels, stars, records and the Zen board, but keeps the settings. Starts a new epoch. */
+export const clearProgress = (save: SaveData): SaveData => ({
+  ...emptySave(),
+  settings: save.settings,
+  settingsUpdatedAt: save.settingsUpdatedAt,
+  resetEpoch: save.resetEpoch + 1,
+});
+
 // ---------------------------------------------------------------- validation helpers
 
 type Json = Record<string, unknown>;

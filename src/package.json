@@ -14,19 +14,26 @@
     "dev:server": "tsx watch server/index.ts",
     "build": "npm run build:client && npm run build:server",
     "build:client": "vite build",
+    "build:standalone": "vite build --mode standalone",
     "build:server": "tsc -p tsconfig.server.json",
     "start": "node dist/server/index.js",
     "typecheck": "tsc --noEmit && tsc -p tsconfig.server.json --noEmit",
     "test": "vitest run",
     "test:watch": "vitest",
     "icons": "node scripts/generate-icons.mjs",
-    "calibrate": "tsx scripts/calibrate-levels.ts"
+    "calibrate": "tsx scripts/calibrate-levels.ts",
+    "mobile:prepare:android": "node scripts/mobile-prepare.mjs android",
+    "mobile:prepare:ios": "node scripts/mobile-prepare.mjs ios"
   },
   "dependencies": {
     "better-sqlite3": "^12.11.1",
     "express": "^5.3.0"
   },
   "devDependencies": {
+    "@capacitor/android": "^6.2.4",
+    "@capacitor/cli": "^6.2.4",
+    "@capacitor/core": "^6.2.4",
+    "@capacitor/ios": "^6.2.4",
     "@types/better-sqlite3": "^7.6.13",
     "@types/express": "^5.0.6",
     "@types/node": "^20.19.43",

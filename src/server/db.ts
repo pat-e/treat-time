@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {
   MAX_NAME_LENGTH,
+  clearProgress,
   emptySave,
   mergeSaves,
   nameKey,
@@ -246,12 +247,7 @@ export class Store {
     return this.db.transaction(() => {
       const existing = this.getSave(id);
       if (!existing) return null;
-      const save: SaveData = {
-        ...emptySave(),
-        settings: existing.settings,
-        settingsUpdatedAt: existing.settingsUpdatedAt,
-        resetEpoch: existing.resetEpoch + 1,
-      };
+      const save = clearProgress(existing);
       this.writeSave(id, save);
       return save;
     })();

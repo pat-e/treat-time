@@ -4,19 +4,27 @@ import { CatMascot } from '../components/CatMascot';
 import { PlayerForm, messageOf } from '../components/PlayerForm';
 import { Button, Modal } from '../components/ui';
 import { api } from '../state/api';
+import { isStandalone } from '../state/platform';
+import type { SyncStatus } from '../state/saveSync';
+import { readServerUrl } from '../state/storage';
+import { HomeServer } from './HomeServer';
 
 interface Props {
   profile: ProfileSummary;
   muted: boolean;
+  status: SyncStatus;
   onToggleMute: () => void;
   onProfile: (profile: ProfileSummary) => void;
   onSwitch: () => Promise<void>;
   onReset: () => Promise<void>;
+  /** The mobile app was connected to a home server, or disconnected from it. */
+  onServerChange: () => void;
   onClose: () => void;
 }
 
 export function SettingsModal(props: Props) {
-  const { profile, muted, onToggleMute, onProfile, onSwitch, onReset, onClose } = props;
+  const { profile, muted, status, onToggleMute, onProfile, onSwitch, onReset } = props;
+  const { onServerChange, onClose } = props;
   const [page, setPage] = useState<'main' | 'reset' | 'confirm'>('main');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -41,7 +49,9 @@ export function SettingsModal(props: Props) {
   if (page === 'reset') {
     return (
       <Modal key="reset" title="Reset your progress?" onClose={back}>
-        <p>This clears, on all your devices:</p>
+        <p>
+          This clears, on {isStandalone() && !readServerUrl() ? 'this device' : 'all your devices'}:
+        </p>
         <ul className="plain-list">
           <li>every campaign level and star</li>
           <li>your Zen and Score Attack records</li>
@@ -112,6 +122,7 @@ export function SettingsModal(props: Props) {
         </Button>
         {error && <p className="error">{error}</p>}
       </section>
+      {isStandalone() && <HomeServer status={status} onChange={onServerChange} />}
       <section className="danger-zone">
         <h3>Danger Zone</h3>
         <p className="hint-text">Start the whole game from the beginning.</p>

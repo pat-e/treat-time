@@ -15,5 +15,5 @@
     "noEmit": true,
     "types": ["node", "vite/client"]
   },
-  "include": ["client", "server", "tests", "scripts/*.ts", "vite.config.ts"]
+  "include": ["client", "server", "tests", "scripts/*.ts", "vite.config.ts", "capacitor.config.ts"]
 }
