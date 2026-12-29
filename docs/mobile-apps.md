@@ -85,7 +85,12 @@ cd android
 
 ## Releases
 
-Pushing a tag such as `v1.2.3` runs [mobile-release.yml](../.github/workflows/mobile-release.yml), which builds both apps with that version and publishes the release. Started by hand under **Actions → Mobile apps → Run workflow**, it only builds the files and keeps them as workflow artifacts.
+Android and iOS builds are decoupled into two independent workflows so GitHub's macOS runner queues never hold back an Android release:
+
+- [android-release.yml](../.github/workflows/android-release.yml) — runs tests, builds & signs `treat-time-<version>-android.apk`, and publishes it immediately to the GitHub Release.
+- [ios-release.yml](../.github/workflows/ios-release.yml) — builds `treat-time-<version>-ios-unsigned.ipa` on macOS and attaches it to the same release (updating `SHA256SUMS.txt`) whenever it finishes.
+
+Pushing a tag such as `v1.2.3` triggers both workflows automatically. You can also run either workflow by hand under **Actions**: leave `tag` empty for a dry-run test artifact, or enter an existing tag (such as `v1.0.0`) to build and attach its file to that release.
 
 ### Android signing key
 

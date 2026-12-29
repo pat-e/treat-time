@@ -1,23 +1,23 @@
-# Build the optional standalone apps and publish them as a GitHub Release.
-# The Docker image is the main way to run Treat Time and has its own workflow: publish.yml.
+# Build the optional standalone Android APK and publish it to GitHub Releases.
+# Decoupled from iOS (ios-release.yml) so Android releases publish immediately
+# without waiting on macOS runners. The Docker image has its own workflow: publish.yml.
 #
-# A git tag v1.2.3 publishes a release with:
-#   treat-time-1.2.3-android.apk
-#   treat-time-1.2.3-ios-unsigned.ipa
-#   SHA256SUMS.txt
-# Started by hand, it only builds both apps and keeps them as workflow artifacts.
-#
-# Optional secrets, so that a new APK can be installed over the previous one:
-#   ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS, ANDROID_KEY_PASSWORD
-# Without them, each APK is signed with a temporary key. See docs/mobile-apps.md.
+# A git tag v1.2.3 publishes treat-time-1.2.3-android.apk and updates SHA256SUMS.txt.
+# Started by hand: leave "tag" empty for a test artifact, or enter a tag (e.g. v1.0.0)
+# to build that tag and attach the APK to its GitHub Release.
 
-name: Mobile apps
-run-name: Mobile apps (${{ github.ref_name }})
+name: Android app
+run-name: Android app (${{ inputs.tag || github.ref_name }})
 
 on:
   push:
     tags: ['v*']
   workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Optional existing git tag to build and attach to its Release (e.g. v1.0.0). Leave empty for a dry-run artifact.'
+        required: false
+        type: string
 
 permissions:
   contents: read
@@ -33,9 +33,12 @@ jobs:
         working-directory: src
     outputs:
       version: ${{ steps.version.outputs.version }}
+      release_tag: ${{ steps.version.outputs.release_tag }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ inputs.tag || github.ref }}
 
       - name: Set up Node.js
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
@@ -47,19 +50,27 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
-      # The release tag, or package.json for builds without one. Fails on tags like v1 or vNext.
       - name: Determine version
         id: version
-        shell: bash # with pipefail
+        shell: bash
+        env:
+          INPUT_TAG: ${{ inputs.tag }}
         run: |
-          if [ "$GITHUB_REF_TYPE" = tag ]; then
+          set -euo pipefail
+          release_tag=""
+          if [ -n "$INPUT_TAG" ]; then
+            release_tag="$INPUT_TAG"
+            version="$INPUT_TAG"
+          elif [ "$GITHUB_REF_TYPE" = tag ]; then
+            release_tag="$GITHUB_REF_NAME"
             version="$GITHUB_REF_NAME"
           else
             version="$(node -p 'require("./package.json").version')"
           fi
-          node --input-type=module - "$version" <<'EOF' | tee -a "$GITHUB_OUTPUT"
+          node --input-type=module - "$version" "$release_tag" <<'EOF' | tee -a "$GITHUB_OUTPUT"
           import { parseVersion } from './scripts/mobile-prepare.mjs';
           console.log(`version=${parseVersion(process.argv[2]).name}`);
+          console.log(`release_tag=${process.argv[3]}`);
           EOF
 
       - name: Type check
@@ -81,6 +92,8 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ needs.test.outputs.release_tag || github.ref }}
 
       - name: Set up Node.js
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
@@ -95,10 +108,9 @@ jobs:
           distribution: temurin
           java-version: 17
 
-      # The runner brings the SDK along. This only adds what a new runner image may lack.
       - name: Set up Android SDK
         run: |
-          set +o pipefail # yes is stopped by a closed pipe
+          set +o pipefail
           yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" \
             "platforms;android-34" "build-tools;34.0.0" > /dev/null
 
@@ -106,7 +118,6 @@ jobs:
         working-directory: src
         run: npm ci
 
-      # Builds the client, runs `cap add android`, and applies icons, version, and settings.
       - name: Generate Android project
         working-directory: src
         run: npm run mobile:prepare:android -- --version "$VERSION"
@@ -159,98 +170,35 @@ jobs:
           path: treat-time-${{ env.VERSION }}-android.apk
           if-no-files-found: error
 
-  build-ios:
-    needs: test
-    runs-on: macos-latest
-    env:
-      VERSION: ${{ needs.test.outputs.version }}
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
-
-      - name: Set up Node.js
-        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
-        with:
-          node-version: 20
-          cache: npm
-          cache-dependency-path: src/package-lock.json
-
-      - name: Show Xcode and CocoaPods versions
-        run: |
-          xcodebuild -version
-          pod --version
-
-      - name: Install dependencies
-        working-directory: src
-        run: npm ci
-
-      # Builds the client, runs `cap add ios`, and applies icons, version, and settings.
-      - name: Generate Xcode project
-        working-directory: src
-        run: npm run mobile:prepare:ios -- --version "$VERSION"
-
-      - name: Build app without signing
-        working-directory: src/ios/App
-        run: |
-          xcodebuild build \
-            -workspace App.xcworkspace \
-            -scheme App \
-            -sdk iphoneos \
-            -configuration Release \
-            -destination 'generic/platform=iOS' \
-            -derivedDataPath "$RUNNER_TEMP/xcode" \
-            CODE_SIGNING_ALLOWED=NO \
-            CODE_SIGNING_REQUIRED=NO \
-            CODE_SIGN_IDENTITY=""
-
-      # An .ipa is a zip file with the app inside of a folder called Payload.
-      - name: Package IPA
-        run: |
-          set -euo pipefail
-          app="$RUNNER_TEMP/xcode/Build/Products/Release-iphoneos/App.app"
-          plutil -p "$app/Info.plist"
-          test -f "$app/public/index.html"
-          mkdir -p "$RUNNER_TEMP/ipa/Payload"
-          cp -R "$app" "$RUNNER_TEMP/ipa/Payload/"
-          cd "$RUNNER_TEMP/ipa"
-          zip -qry "$GITHUB_WORKSPACE/treat-time-${VERSION}-ios-unsigned.ipa" Payload
-
-      - name: Upload IPA
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: ios
-          path: treat-time-${{ env.VERSION }}-ios-unsigned.ipa
-          if-no-files-found: error
-
-  release:
-    if: github.event_name == 'push' && github.ref_type == 'tag'
-    needs: [test, build-android, build-ios]
+  publish-android:
+    if: needs.test.outputs.release_tag != ''
+    needs: [test, build-android]
     runs-on: ubuntu-latest
     permissions:
       contents: write
+    concurrency:
+      group: release-${{ needs.test.outputs.release_tag }}
+      cancel-in-progress: false
     env:
+      TAG: ${{ needs.test.outputs.release_tag }}
       VERSION: ${{ needs.test.outputs.version }}
       SIGNING: ${{ needs.build-android.outputs.signing }}
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       GH_REPO: ${{ github.repository }}
     steps:
-      - name: Download APK and IPA
+      - name: Download APK
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
+          name: android
           path: files
-          merge-multiple: true
 
-      - name: Write checksums
-        working-directory: files
+      - name: Publish APK to GitHub Release
         run: |
-          sha256sum \
-            "treat-time-${VERSION}-android.apk" \
-            "treat-time-${VERSION}-ios-unsigned.ipa" | tee SHA256SUMS.txt
-
-      - name: Write release notes
-        run: |
-          docs="https://github.com/${GITHUB_REPOSITORY}/blob/${GITHUB_REF_NAME}/docs"
+          set -euo pipefail
+          asset="treat-time-${VERSION}-android.apk"
+          docs="https://github.com/${GITHUB_REPOSITORY}/blob/${TAG}/docs"
           image="ghcr.io/${GITHUB_REPOSITORY,,}:${VERSION}"
+
           cat > notes.md <<EOF
           ## Recommended: Docker + web app
 
@@ -288,18 +236,23 @@ jobs:
           > For everyone else: open your server in Safari and choose **Share → Add to Home Screen**. That is free and never expires.
 
           EOF
-          cat notes.md >> "$GITHUB_STEP_SUMMARY"
 
-      # Running the workflow again for the same tag replaces the files of the existing release.
-      - name: Publish release
-        run: |
-          set -euo pipefail
-          if gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1; then
-            gh release upload "$GITHUB_REF_NAME" files/* --clobber
-            gh release edit "$GITHUB_REF_NAME" --notes-file notes.md
+          (cd files && sha256sum "$asset" > new.sha256)
+          if gh release view "$TAG" > /dev/null 2>&1; then
+            gh release download "$TAG" --pattern "SHA256SUMS.txt" --dir files --clobber 2>/dev/null || true
+            if [ -f files/SHA256SUMS.txt ]; then
+              grep -vF "  ${asset}" files/SHA256SUMS.txt > files/merged.sha256 || true
+            else
+              : > files/merged.sha256
+            fi
+            cat files/new.sha256 >> files/merged.sha256
+            LC_ALL=C sort -k2 files/merged.sha256 > files/SHA256SUMS.txt
+            gh release upload "$TAG" "files/${asset}" files/SHA256SUMS.txt --clobber
+            gh release edit "$TAG" --notes-file notes.md
           else
+            mv files/new.sha256 files/SHA256SUMS.txt
             options=(--verify-tag --title "Treat Time ${VERSION}" --notes-file notes.md)
-            # v1.2.3-beta.1 must not become the latest release.
             case "$VERSION" in *-*) options+=(--prerelease) ;; esac
-            gh release create "$GITHUB_REF_NAME" files/* "${options[@]}"
+            gh release create "$TAG" "files/${asset}" files/SHA256SUMS.txt "${options[@]}"
           fi
+          cat files/SHA256SUMS.txt >> "$GITHUB_STEP_SUMMARY"

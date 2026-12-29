@@ -1,0 +1,194 @@
+# Build the optional unsigned iOS IPA and attach it to the GitHub Release.
+# Decoupled from Android (android-release.yml) so macOS runner queues never block
+# Android releases. Re-run this workflow anytime to attach or refresh the IPA.
+#
+# A git tag v1.2.3 builds treat-time-1.2.3-ios-unsigned.ipa and updates SHA256SUMS.txt.
+# Started by hand: leave "tag" empty for a test artifact, or enter a tag (e.g. v1.0.0)
+# to build that tag and attach the IPA to its GitHub Release.
+
+name: iOS app (unsigned)
+run-name: iOS app (${{ inputs.tag || github.ref_name }})
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Optional existing git tag to build and attach to its Release (e.g. v1.0.0). Leave empty for a dry-run artifact.'
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+env:
+  CAPACITOR_TELEMETRY: 0
+
+jobs:
+  build-ios:
+    runs-on: macos-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      release_tag: ${{ steps.version.outputs.release_tag }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ inputs.tag || github.ref }}
+
+      - name: Set up Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: src/package-lock.json
+
+      - name: Show Xcode and CocoaPods versions
+        run: |
+          xcodebuild -version
+          pod --version
+
+      - name: Install dependencies
+        working-directory: src
+        run: npm ci
+
+      - name: Determine version
+        id: version
+        working-directory: src
+        shell: bash
+        env:
+          INPUT_TAG: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
+          release_tag=""
+          if [ -n "$INPUT_TAG" ]; then
+            release_tag="$INPUT_TAG"
+            version="$INPUT_TAG"
+          elif [ "$GITHUB_REF_TYPE" = tag ]; then
+            release_tag="$GITHUB_REF_NAME"
+            version="$GITHUB_REF_NAME"
+          else
+            version="$(node -p 'require("./package.json").version')"
+          fi
+          node --input-type=module - "$version" "$release_tag" <<'EOF' | tee -a "$GITHUB_OUTPUT"
+          import { parseVersion } from './scripts/mobile-prepare.mjs';
+          console.log(`version=${parseVersion(process.argv[2]).name}`);
+          console.log(`release_tag=${process.argv[3]}`);
+          EOF
+
+      - name: Generate Xcode project
+        working-directory: src
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: npm run mobile:prepare:ios -- --version "$VERSION"
+
+      - name: Build app without signing
+        working-directory: src/ios/App
+        run: |
+          xcodebuild build \
+            -workspace App.xcworkspace \
+            -scheme App \
+            -sdk iphoneos \
+            -configuration Release \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath "$RUNNER_TEMP/xcode" \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGNING_IDENTITY=""
+
+      # An .ipa is a zip file with the app inside of a folder called Payload.
+      - name: Package IPA
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          set -euo pipefail
+          app="$RUNNER_TEMP/xcode/Build/Products/Release-iphoneos/App.app"
+          plutil -p "$app/Info.plist"
+          test -f "$app/public/index.html"
+          mkdir -p "$RUNNER_TEMP/ipa/Payload"
+          cp -R "$app" "$RUNNER_TEMP/ipa/Payload/"
+          cd "$RUNNER_TEMP/ipa"
+          zip -qry "$GITHUB_WORKSPACE/treat-time-${VERSION}-ios-unsigned.ipa" Payload
+
+      - name: Upload IPA
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ios
+          path: treat-time-${{ steps.version.outputs.version }}-ios-unsigned.ipa
+          if-no-files-found: error
+
+  publish-ios:
+    if: needs.build-ios.outputs.release_tag != ''
+    needs: [build-ios]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    concurrency:
+      group: release-${{ needs.build-ios.outputs.release_tag }}
+      cancel-in-progress: false
+    env:
+      TAG: ${{ needs.build-ios.outputs.release_tag }}
+      VERSION: ${{ needs.build-ios.outputs.version }}
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: Download IPA
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ios
+          path: files
+
+      - name: Attach IPA to GitHub Release
+        run: |
+          set -euo pipefail
+          asset="treat-time-${VERSION}-ios-unsigned.ipa"
+          docs="https://github.com/${GITHUB_REPOSITORY}/blob/${TAG}/docs"
+          image="ghcr.io/${GITHUB_REPOSITORY,,}:${VERSION}"
+
+          (cd files && sha256sum "$asset" > new.sha256)
+          if gh release view "$TAG" > /dev/null 2>&1; then
+            gh release download "$TAG" --pattern "SHA256SUMS.txt" --dir files --clobber 2>/dev/null || true
+            if [ -f files/SHA256SUMS.txt ]; then
+              grep -vF "  ${asset}" files/SHA256SUMS.txt > files/merged.sha256 || true
+            else
+              : > files/merged.sha256
+            fi
+            cat files/new.sha256 >> files/merged.sha256
+            LC_ALL=C sort -k2 files/merged.sha256 > files/SHA256SUMS.txt
+            gh release upload "$TAG" "files/${asset}" files/SHA256SUMS.txt --clobber
+          else
+            cat > notes.md <<EOF
+          ## Recommended: Docker + web app
+
+          Treat Time is made to run on your own server. The web app installs on iPhone, iPad, Android, and desktop, and keeps the whole household in sync:
+
+          \`\`\`sh
+          docker pull ${image}
+          \`\`\`
+
+          See the [Quick start](https://github.com/${GITHUB_REPOSITORY}#quick-start). The files below are an optional extra for devices that should play without a server. They work fully offline and can sync with your server if you want ([details](${docs}/mobile-apps.md)).
+
+          ## Android
+
+          1. Download \`treat-time-${VERSION}-android.apk\` on your device and open it.
+          2. Allow installs from your browser or file manager when Android asks, then tap **Install**.
+
+          ## iPhone and iPad
+
+          > [!WARNING]
+          > **\`treat-time-${VERSION}-ios-unsigned.ipa\` is not signed. iOS refuses to install it as it is.** You need one of these:
+          >
+          > - **AltStore, SideStore, or Sideloadly** with a free Apple ID. The app **stops opening after 7 days** unless you refresh it.
+          > - **TrollStore or a jailbreak**, on the few iOS versions that support them.
+          > - **A paid Apple Developer account**, to re-sign the file or to build the app in Xcode.
+          >
+          > For everyone else: open your server in Safari and choose **Share → Add to Home Screen**. That is free and never expires.
+
+          EOF
+            mv files/new.sha256 files/SHA256SUMS.txt
+            options=(--verify-tag --title "Treat Time ${VERSION}" --notes-file notes.md)
+            case "$VERSION" in *-*) options+=(--prerelease) ;; esac
+            gh release create "$TAG" "files/${asset}" files/SHA256SUMS.txt "${options[@]}"
+          fi
+          cat files/SHA256SUMS.txt >> "$GITHUB_STEP_SUMMARY"
