@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { hasAvailableMove } from '../src/engine/board';
-import { simulateLevel } from '../src/engine/bot';
-import { createCampaignGame } from '../src/engine/game';
+import { hasAvailableMove } from '../client/engine/board';
+import { simulateLevel } from '../client/engine/bot';
+import { createCampaignGame } from '../client/engine/game';
 import {
   HANDMADE_COUNT,
   generateLevel,
@@ -9,8 +9,8 @@ import {
   getLevel,
   isBossLevel,
   starsForScore,
-} from '../src/engine/levels';
-import type { LevelDef } from '../src/engine/types';
+} from '../client/engine/levels';
+import type { LevelDef } from '../client/engine/types';
 
 const range = (from: number, to: number): number[] =>
   Array.from({ length: to - from + 1 }, (_, i) => from + i);

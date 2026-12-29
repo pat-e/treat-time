@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { Rng, hashSeed } from '../src/engine/rng';
+import { Rng, hashSeed } from '../client/engine/rng';
 
 describe('Rng', () => {
   it('is deterministic and resumable from its state', () => {

@@ -1,6 +1,6 @@
-import { makeTreat } from '../src/engine/board';
-import { createEndlessGame } from '../src/engine/game';
-import type { Board, BoosterKind, GameState, TreatColor } from '../src/engine/types';
+import { makeTreat } from '../client/engine/board';
+import { createEndlessGame } from '../client/engine/game';
+import type { Board, BoosterKind, GameState, TreatColor } from '../client/engine/types';
 
 /**
  * Builds a board from text. Cells are separated by spaces:

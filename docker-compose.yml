@@ -1,12 +1,31 @@
+# Docker Compose for Treat Time (home servers, NAS, Raspberry Pi, Portainer).
+# Works out of the box without a .env file. Copy .env.example to .env to customize settings.
+
 services:
   treat-time:
     image: ghcr.io/pat-e/treat-time:latest
+    # Uncomment to build locally from source instead of pulling from GHCR:
+    # build: .
     container_name: treat-time
     restart: unless-stopped
-    ports:
-      - "8080:8080"
-    volumes:
-      - treat-time-data:/data
 
-volumes:
-  treat-time-data:
+    ports:
+      # "HOST_PORT:8080" -> open http://<your-server-ip>:8080
+      # If port 8080 is already taken, set PORT in .env (or change the LEFT side here).
+      # Behind a reverse proxy on the same host, use "127.0.0.1:8080:8080".
+      - "${PORT:-8080}:8080"
+
+    volumes:
+      # Stores treat-time.db with all players, savegames, and linked devices.
+      - ./data:/data
+
+    environment:
+      # File ownership (Linux UID/GID). Run `id` on your host to match your user.
+      PUID: "${PUID:-1000}"
+      PGID: "${PGID:-1000}"
+      UMASK: "${UMASK:-002}"
+      TZ: "${TZ:-UTC}"
+
+      # Optional password for the household panel at /admin
+      ADMIN_USER: "${ADMIN_USER:-admin}"
+      ADMIN_PASSWORD: "${ADMIN_PASSWORD:-}"

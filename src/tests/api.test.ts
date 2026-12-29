@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createApp } from '../server/app';
 import { Store } from '../server/db';
 import { emptySave, mergeSaves, type SaveData } from '../server/saveSchema';
-import { createEndlessGame } from '../src/engine/game';
+import { createEndlessGame } from '../client/engine/game';
 
 let store: Store;
 let app: ReturnType<typeof createApp>;

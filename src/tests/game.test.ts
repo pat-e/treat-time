@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { hasAvailableMove, treatAt } from '../src/engine/board';
-import { chooseTurn } from '../src/engine/bot';
+import { hasAvailableMove, treatAt } from '../client/engine/board';
+import { chooseTurn } from '../client/engine/bot';
 import {
   FEVER_BONUS_MOVES,
   LEFTOVER_MOVE_BONUS,
@@ -8,9 +8,9 @@ import {
   createCampaignGame,
   createEndlessGame,
   resolveTurn,
-} from '../src/engine/game';
-import { getLevel } from '../src/engine/levels';
-import type { GameState, Objective, TurnResult } from '../src/engine/types';
+} from '../client/engine/game';
+import { getLevel } from '../client/engine/levels';
+import type { GameState, Objective, TurnResult } from '../client/engine/types';
 import { gameWith } from './helpers';
 
 const chain = (state: GameState, path: number[], loopAt: number | null = null): TurnResult => {

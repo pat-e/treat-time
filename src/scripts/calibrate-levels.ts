@@ -1,8 +1,8 @@
 /**
- * Prints the TUNING table for src/engine/levels.ts. Run it after editing a handmade level:
+ * Prints the TUNING table for client/engine/levels.ts. Run it after editing a handmade level:
  *   npm run calibrate
  */
-import { HANDMADE_COUNT, balanceLevel, handmadeDraft } from '../src/engine/levels';
+import { HANDMADE_COUNT, balanceLevel, handmadeDraft } from '../client/engine/levels';
 
 for (let level = 1; level <= HANDMADE_COUNT; level++) {
   const def = handmadeDraft(level);

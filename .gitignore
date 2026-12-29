@@ -1,36 +1,23 @@
-# Dependencies
-node_modules/
-.pnpm-store/
+# Dependencies and build output
+src/node_modules/
+src/dist/
+src/coverage/
 
-# Build outputs
-dist/
-build/
-.vite/
-coverage/
-
-# Local data & SQLite databases
+# Savegames
 data/
 *.db
 *.db-shm
 *.db-wal
-*.sqlite
-*.sqlite3
 
-# Environment & secrets
+# Local settings
 .env
 .env.*
 !.env.example
 
-# Logs
+# Logs, OS and editor files
 *.log
-npm-debug.log*
-pnpm-debug.log*
-yarn-debug.log*
-
-# OS & editor files
 .DS_Store
 Thumbs.db
 .vscode/
 .idea/
 *.swp
-*.swo

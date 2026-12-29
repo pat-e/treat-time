@@ -9,9 +9,9 @@ import {
   makeTreat,
   shuffleBoard,
   startSelection,
-} from '../src/engine/board';
-import { Rng } from '../src/engine/rng';
-import type { Board, Selection } from '../src/engine/types';
+} from '../client/engine/board';
+import { Rng } from '../client/engine/rng';
+import type { Board, Selection } from '../client/engine/types';
 import { parseBoard } from './helpers';
 
 const drag = (board: Board, ...cells: number[]): Selection =>

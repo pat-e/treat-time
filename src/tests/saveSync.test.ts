@@ -1,9 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { emptySave, mergeSaves, type SaveData } from '../server/saveSchema';
-import { createEndlessGame } from '../src/engine/game';
-import { chooseTurn } from '../src/engine/bot';
-import { recordEndlessTurn } from '../src/screens/EndlessScreen';
-import { SaveSync } from '../src/state/saveSync';
+import { createEndlessGame } from '../client/engine/game';
+import { chooseTurn } from '../client/engine/bot';
+import { recordEndlessTurn } from '../client/screens/EndlessScreen';
+import { SaveSync } from '../client/state/saveSync';
 
 /** A tiny stand-in for the browser and the server. */
 let server: { save: SaveData | null; online: boolean; puts: number };
