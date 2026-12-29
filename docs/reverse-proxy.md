@@ -24,7 +24,9 @@ location / {
 }
 ```
 
-## Add to Home Screen (iPhone & iPad)
+## Add to Home Screen
+
+### iPhone & iPad (Safari)
 
 1. Open your Treat Time address in **Safari** (not inside another app's built-in browser).
 2. Tap the **Share** button (the square with an upward arrow — bottom toolbar on iPhone, top-right next to the address bar on iPad; on newer iOS layouts, tap **`•••`** first if the Share icon is hidden).
@@ -32,6 +34,12 @@ location / {
 4. Launch **Treat Time** from the new Home Screen icon and tap your name.
 
 iOS keeps Safari tabs and Home Screen apps in separate storage, so the installed icon may ask "Who's playing?" once even if Safari already remembered you. Your progress is synced right back as soon as you tap your name.
+
+### Android (Chrome / Edge / Firefox / Samsung Internet)
+
+1. Open your Treat Time address in your mobile browser.
+2. Open the browser menu (**`⋮`** or **Settings**) and tap **Install app** / **Add to Home screen** (or **Install and create shortcut → Install**, depending on the browser).
+3. Launch **Treat Time** from your Home Screen or app drawer.
 
 Choose the final address (such as your HTTPS domain) before you install: an icon added from `http://<your-server-ip>:8080` stays on that address.
 
