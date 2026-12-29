@@ -1,14 +1,17 @@
 import express, { type NextFunction, type Request, type Response } from 'express';
 import fs from 'node:fs';
 import path from 'node:path';
-import type { Store } from './db.js';
+import { adminRouter, requireAdmin, type AdminCredentials } from './admin.js';
+import { NameTakenError, type Store } from './db.js';
+import { describeDevice } from './device.js';
 import {
-  PROFILE_COOKIE,
   ValidationError,
+  parseName,
   parseNewProfile,
   parseProfilePatch,
   parseSaveInput,
 } from './saveSchema.js';
+import { currentSession, selectProfile, unlinkSession } from './session.js';
 
 const ONE_YEAR_MS = 365 * 24 * 60 * 60 * 1000;
 
@@ -17,9 +20,15 @@ export interface AppOptions {
   version: string;
   /** Directory with the compiled frontend; omitted in tests and during development. */
   clientDir?: string;
+  admin?: AdminCredentials;
 }
 
-export function createApp({ store, version, clientDir }: AppOptions): express.Express {
+export function createApp({
+  store,
+  version,
+  clientDir,
+  admin = { user: 'admin', password: '' },
+}: AppOptions): express.Express {
   const app = express();
   app.disable('x-powered-by');
   // Nginx Proxy Manager terminates HTTPS in front of the container.
@@ -35,17 +44,50 @@ export function createApp({ store, version, clientDir }: AppOptions): express.Ex
     res.setHeader('Cache-Control', 'no-store');
     next();
   });
+  // Browsers attach remembered admin credentials to requests from any website, so other sites
+  // must not be able to trigger changes.
+  api.use((req, res, next) => {
+    if (req.method !== 'GET' && req.get('sec-fetch-site') === 'cross-site') {
+      res.status(403).json({ error: 'Cross-site request refused' });
+      return;
+    }
+    next();
+  });
   api.use(express.json({ limit: '2mb' }));
 
   const notFound = (res: Response): void => {
     res.status(404).json({ error: 'Profile not found' });
   };
 
-  api.get('/health', (_req, res) => {
+  const health = (_req: Request, res: Response): void => {
     const ok = store.isHealthy();
     res
       .status(ok ? 200 : 503)
       .json({ status: ok ? 'ok' : 'error', db: ok ? 'ok' : 'error', version });
+  };
+  api.get('/health', health);
+
+  api.get('/session', (req, res) => {
+    res.json(currentSession(store, req, res));
+  });
+
+  /** Binds this device to `{ profileId }`, or to `{ name, catName?, coat? }`, new or not. */
+  api.post('/session/select', (req, res) => {
+    const body = (req.body ?? {}) as Record<string, unknown>;
+    const label =
+      typeof body.deviceLabel === 'string' && body.deviceLabel.trim()
+        ? parseName(body.deviceLabel.slice(0, 40), 'deviceLabel', 40)
+        : describeDevice(req.get('user-agent') ?? '');
+    const profile =
+      body.profileId === undefined
+        ? store.findOrCreateProfile(parseNewProfile(req.body)).profile
+        : store.getProfile(String(body.profileId));
+    if (!profile) return notFound(res);
+    res.json(selectProfile(store, req, res, profile.id, label));
+  });
+
+  api.post('/session/unlink', (req, res) => {
+    res.json(unlinkSession(store, req, res));
   });
 
   api.get('/profiles', (_req, res) => {
@@ -53,7 +95,8 @@ export function createApp({ store, version, clientDir }: AppOptions): express.Ex
   });
 
   api.post('/profiles', (req, res) => {
-    res.status(201).json(store.createProfile(parseNewProfile(req.body)));
+    const { profile, created } = store.findOrCreateProfile(parseNewProfile(req.body));
+    res.status(created ? 201 : 200).json(profile);
   });
 
   api.patch('/profiles/:id', (req, res) => {
@@ -62,22 +105,15 @@ export function createApp({ store, version, clientDir }: AppOptions): express.Ex
     res.json(profile);
   });
 
-  api.delete('/profiles/:id', (req, res) => {
-    if (!store.deleteProfile(req.params.id)) return notFound(res);
-    res.status(204).end();
-  });
-
   api.get('/profiles/:id/save', (req, res) => {
     const save = store.getSave(req.params.id);
     if (!save) return notFound(res);
-    // Loading a save is what "tap to play" does. A server-set cookie outlives the seven days
-    // Safari grants to cookies written by scripts.
-    res.cookie(PROFILE_COOKIE, req.params.id, {
-      maxAge: ONE_YEAR_MS,
-      sameSite: 'lax',
-      secure: req.secure,
-      path: '/',
-    });
+    res.json(save);
+  });
+
+  api.post('/profiles/:id/reset', (req, res) => {
+    const save = store.resetProgress(req.params.id);
+    if (!save) return notFound(res);
     res.json(save);
   });
 
@@ -87,6 +123,9 @@ export function createApp({ store, version, clientDir }: AppOptions): express.Ex
     res.json(save);
   });
 
+  const adminOnly = requireAdmin(admin);
+  api.use('/admin', adminOnly, adminRouter(store));
+
   api.use((_req, res) => {
     res.status(404).json({ error: 'Unknown API endpoint' });
   });
@@ -94,6 +133,10 @@ export function createApp({ store, version, clientDir }: AppOptions): express.Ex
   api.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
     if (err instanceof ValidationError) {
       res.status(400).json({ error: err.message });
+      return;
+    }
+    if (err instanceof NameTakenError) {
+      res.status(409).json({ error: err.message });
       return;
     }
     // Errors raised by the JSON body parser carry their own 4xx status.
@@ -107,6 +150,7 @@ export function createApp({ store, version, clientDir }: AppOptions): express.Ex
   });
 
   app.use('/api', api);
+  app.get('/healthz', health);
 
   if (clientDir && fs.existsSync(path.join(clientDir, 'index.html'))) {
     // Vite fingerprints everything in /assets, so it can be cached forever.
@@ -118,6 +162,10 @@ export function createApp({ store, version, clientDir }: AppOptions): express.Ex
         fallthrough: false,
       }),
     );
+    app.get(['/admin', '/admin.html'], adminOnly, (_req, res) => {
+      res.setHeader('Cache-Control', 'no-cache');
+      res.sendFile('admin.html', { root: clientDir });
+    });
     app.use(
       express.static(clientDir, {
         setHeaders: (res) => res.setHeader('Cache-Control', 'no-cache'),

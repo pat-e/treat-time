@@ -15,12 +15,18 @@ function readVersion(): string {
   return 'unknown';
 }
 
-const port = Number(process.env.PORT ?? 8080);
+const port = Number(process.env.PORT || 8080);
+const host = process.env.HOST || '0.0.0.0';
 const dbFile = path.join(process.env.DATA_DIR || './data', 'treat-time.db');
 const store = new Store(dbFile);
-const app = createApp({ store, version: readVersion(), clientDir: path.resolve(here, '../client') });
+const app = createApp({
+  store,
+  version: readVersion(),
+  clientDir: path.resolve(here, '../client'),
+  admin: { user: process.env.ADMIN_USER || 'admin', password: process.env.ADMIN_PASSWORD ?? '' },
+});
 
-const server = app.listen(port, (err?: Error) => {
+const server = app.listen(port, host, (err?: Error) => {
   if (err) {
     console.error(err);
     process.exit(1);

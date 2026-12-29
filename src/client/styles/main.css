@@ -175,6 +175,9 @@ svg {
 .btn-primary {
   background: var(--butter);
 }
+.btn-primary .star-on path {
+  fill: #ff9d4f;
+}
 .btn-mint {
   background: var(--mint);
 }
@@ -310,7 +313,7 @@ svg {
   user-select: text;
 }
 
-/* ---------------------------------------------------------------- loading and profiles */
+/* ---------------------------------------------------------------- loading, players, settings */
 
 .loading {
   align-items: center;
@@ -322,63 +325,150 @@ svg {
   width: 180px;
 }
 
-.profiles {
-  gap: 14px;
+.players {
+  overflow-y: auto;
+  overscroll-behavior: contain;
 }
 
-.profiles-hero {
+.card {
+  /* Auto margins centre the card but, unlike flex centring, let a tall one scroll. */
+  margin: auto 0;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 18px 16px;
+  background: var(--card);
+  border: 4px solid var(--ink);
+  border-radius: 26px 22px 28px 20px / 22px 28px 20px 26px;
+  box-shadow: 0 7px 0 var(--ink);
   text-align: center;
 }
 
-.profiles-hero .cat {
-  width: 170px;
-  margin: 8px auto 8px;
+.card h1 {
+  font-size: 1.7rem;
+  line-height: 1.1;
 }
 
-.notice {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  padding: 8px 12px;
-  background: var(--accent);
-  border: 3px solid var(--ink);
-  border-radius: 16px;
-  font-weight: 800;
-}
-
-.profile-list {
-  list-style: none;
-  padding: 2px 0 6px;
+.card form {
   display: flex;
   flex-direction: column;
   gap: 12px;
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  min-height: 0;
+  text-align: left;
 }
 
-.profile-card {
+.player-list {
+  list-style: none;
+  padding: 0 0 4px;
   display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 8px 12px 8px 8px;
-  background: var(--card);
-  border: 3px solid var(--ink);
-  border-radius: 20px 17px 21px 16px;
-  box-shadow: var(--shadow);
+  flex-direction: column;
+  gap: 14px;
 }
 
-.profile-main {
-  flex: 1;
-  min-width: 0;
+.player {
+  width: 100%;
+  min-height: 78px;
   display: flex;
   align-items: center;
   gap: 12px;
+  padding: 8px 14px 8px 10px;
+  background: #fff;
+  text-align: left;
+}
+
+.player small {
+  display: inline;
+}
+
+.player-text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.player-text b {
+  font-size: 1.25rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.player-stats {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 2px;
+  font-size: 0.95rem;
+  font-weight: 800;
+}
+
+.settings section {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.settings h3 {
+  font-size: 1.05rem;
+  font-weight: 900;
+}
+
+.switch {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 46px;
+  padding: 0;
   border: 0;
   background: none;
+  font-size: 1.05rem;
+  font-weight: 900;
+}
+
+.switch i {
+  width: 60px;
+  height: 34px;
+  padding: 2px;
+  border: 3px solid var(--ink);
+  border-radius: 99px;
+  background: #e9dfcc;
+  transition: background 0.15s;
+}
+
+.switch i::after {
+  content: '';
+  display: block;
+  height: 24px;
+  width: 24px;
+  border: 3px solid var(--ink);
+  border-radius: 50%;
+  background: #fff;
+  transition: translate 0.15s;
+}
+
+.switch[aria-checked='true'] i {
+  background: var(--mint);
+}
+
+.switch[aria-checked='true'] i::after {
+  translate: 26px 0;
+}
+
+.danger-zone {
+  margin-top: 22px;
+  padding: 14px;
+  border: 3px dashed #c4483b;
+  border-radius: 18px;
+}
+
+.danger-zone .hint-text {
   text-align: left;
-  padding: 0;
+}
+
+.plain-list {
+  padding-left: 1.3em;
+  line-height: 1.5;
 }
 
 .avatar {
@@ -389,23 +479,6 @@ svg {
   border-radius: 50%;
   border: 3px solid var(--ink);
   background: var(--sky);
-}
-
-.profile-text {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-}
-
-.profile-text b {
-  font-size: 1.15rem;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.profile-stats {
-  font-weight: 800;
 }
 
 .coats {
@@ -438,12 +511,16 @@ svg {
   display: flex;
   align-items: center;
   gap: 8px;
-  max-width: 62%;
+  min-width: 0;
   min-height: 44px;
   padding: 0 12px 0 0;
   border: 0;
   background: none;
   text-align: left;
+}
+
+.profile-chip > span:last-child {
+  min-width: 0;
 }
 
 .profile-chip .avatar {
@@ -458,7 +535,6 @@ svg {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  max-width: 40vw;
 }
 
 .logo {
@@ -605,6 +681,12 @@ svg {
   inset: 0;
   width: 100%;
   height: 100%;
+}
+
+.prop {
+  transform-box: fill-box;
+  transform-origin: 50% 100%;
+  transform: scale(var(--prop-x), var(--prop-y));
 }
 
 .trail {
@@ -830,6 +912,11 @@ svg {
   max-height: 116px;
 }
 
+.stage-boss .stage-talk {
+  margin-inline: -28px;
+  z-index: 1;
+}
+
 .stage-cat,
 .stage-villain {
   flex: none;
@@ -942,7 +1029,8 @@ svg {
   /* As tall as the full-width board needs (see aspect-ratio in GameBoard), or less if it must. */
   flex: 0 1 auto;
   min-height: 0;
-  margin: 0 5px 5px;
+  width: calc(100% - 10px);
+  margin: 0 auto 5px;
   display: flex;
   align-items: flex-start;
   justify-content: center;
@@ -1489,6 +1577,175 @@ svg {
   }
   .guide-page {
     min-height: 0;
+  }
+}
+
+/* ---------------------------------------------------------------- tablets and desktops */
+
+@media (min-width: 700px) and (min-height: 621px) {
+  :root {
+    font-size: 18px;
+  }
+  .screen {
+    max-width: 620px;
+    padding-top: calc(var(--safe-top) + 16px);
+    padding-bottom: calc(var(--safe-bottom) + 18px);
+    gap: 14px;
+  }
+  .players {
+    max-width: 540px;
+  }
+  .map {
+    max-width: 700px;
+  }
+  .game {
+    max-width: 780px;
+  }
+  .modal {
+    width: min(100%, 460px);
+    padding: 22px;
+  }
+  .icon-btn {
+    width: 52px;
+    height: 52px;
+  }
+  .tool {
+    min-height: 52px;
+    padding: 0 20px;
+  }
+  .home-menu .btn-big {
+    padding-block: 16px;
+  }
+  .node {
+    width: 88px;
+  }
+  .node-face {
+    width: 76px;
+    height: 76px;
+    font-size: 1.6rem;
+  }
+  .node-boss {
+    width: 128px;
+  }
+  .node-boss .node-face {
+    width: 118px;
+    height: 118px;
+  }
+  .goal-art {
+    width: 46px;
+    height: 46px;
+  }
+  .moves {
+    width: 72px;
+  }
+  .stage {
+    max-height: 230px;
+  }
+  .stage-boss {
+    max-height: 190px;
+  }
+  .bubble {
+    font-size: 1rem;
+  }
+}
+
+/* The 12.9" iPad Pro, upright. */
+@media (min-width: 1000px) and (min-height: 1200px) {
+  :root {
+    font-size: 21px;
+  }
+  .screen {
+    max-width: 760px;
+  }
+  .players {
+    max-width: 640px;
+  }
+  .game,
+  .map {
+    max-width: 880px;
+  }
+  .modal {
+    width: min(100%, 540px);
+  }
+}
+
+/* Side by side: the board gets the full height, everything else moves next to it. */
+@media (min-width: 900px) and (min-height: 560px) and (orientation: landscape) {
+  .game {
+    max-width: min(1240px, 100vh + 400px);
+    max-height: 960px;
+    margin-block: auto;
+    display: grid;
+    grid-template: auto auto minmax(0, 1fr) auto / minmax(300px, 360px) minmax(0, 1fr);
+    gap: 16px 28px;
+  }
+  .board-frame {
+    grid-area: 1 / 2 / -1 / 3;
+    aspect-ratio: auto !important;
+    height: calc(100% - 10px);
+    margin: 5px auto;
+    align-items: center;
+  }
+  .panel {
+    flex-wrap: wrap;
+    padding: 12px;
+  }
+  .stage,
+  .stage-boss {
+    max-height: none;
+    margin: 0;
+    padding: 0;
+    flex-wrap: wrap;
+    align-content: flex-end;
+    justify-content: center;
+    gap: 14px;
+  }
+  .stage .stage-talk {
+    margin-inline: 0;
+    order: -1;
+    flex: 1 0 100%;
+  }
+  .stage-cat,
+  .stage-villain {
+    height: auto;
+    width: min(230px, 30vh);
+  }
+  .stage-cat .cat,
+  .stage-villain .villain,
+  .stage-villain svg {
+    width: 100%;
+    height: auto;
+  }
+  .stage-boss .stage-cat,
+  .stage-boss .stage-villain {
+    width: min(calc(50% - 7px), 24vh);
+  }
+  .home {
+    max-width: 1000px;
+    display: grid;
+    grid-template: auto 1fr auto auto 1fr / 1fr 1fr;
+    gap: 22px 48px;
+  }
+  .home .topbar {
+    grid-area: 1 / 1 / 2 / 3;
+  }
+  .home-cat {
+    grid-area: 2 / 1 / 6 / 2;
+    align-self: center;
+  }
+  .cat-button {
+    width: min(38vw, 48vh, 400px);
+  }
+  .home .logo {
+    grid-area: 2 / 2;
+    align-self: end;
+    font-size: 5rem;
+  }
+  .home-menu {
+    grid-area: 3 / 2;
+  }
+  .home-foot {
+    grid-area: 4 / 2;
   }
 }
 

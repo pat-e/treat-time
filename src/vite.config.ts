@@ -20,7 +20,12 @@ export default defineConfig({
       },
     },
   ],
-  build: { outDir: clientDir, emptyOutDir: true, target: 'es2020' },
+  build: {
+    outDir: clientDir,
+    emptyOutDir: true,
+    target: 'es2020',
+    rollupOptions: { input: ['index.html', 'admin.html'] },
+  },
   server: { host: true, proxy: { '/api': 'http://127.0.0.1:8080' } },
   test: { include: ['tests/**/*.test.ts'], environment: 'node' },
 });

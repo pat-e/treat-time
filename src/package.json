@@ -3,7 +3,7 @@
   "version": "1.0.0",
   "private": true,
   "description": "A self-hosted, ad-free, connect-style match-3 cat puzzle game (PWA + SQLite savegames).",
-  "license": "SEE LICENSE IN LICENSE",
+  "license": "PolyForm-Noncommercial-1.0.0",
   "type": "module",
   "engines": {
     "node": ">=20.19.0"

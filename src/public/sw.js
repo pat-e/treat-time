@@ -31,7 +31,8 @@ self.addEventListener('fetch', (event) => {
   const { request } = event;
   const url = new URL(request.url);
   if (request.method !== 'GET' || url.origin !== self.location.origin) return;
-  if (url.pathname.startsWith('/api/')) return;
+  // The admin panel is not part of the app: it needs the network and maybe a password.
+  if (/^\/(api|admin|admin\.html|healthz)(\/|$)/.test(url.pathname)) return;
 
   if (request.mode === 'navigate') event.respondWith(page(request));
   else event.respondWith(asset(request, url.pathname.startsWith('/assets/')));

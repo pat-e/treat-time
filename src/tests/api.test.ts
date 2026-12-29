@@ -1,3 +1,4 @@
+import Database from 'better-sqlite3';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -45,12 +46,14 @@ const played = (): SaveData => ({
   settingsUpdatedAt: 100,
   zen,
   zenUpdatedAt: 100,
+  resetEpoch: 0,
 });
 
 describe('health', () => {
   it('reports ok with the version', async () => {
     const res = await request(app).get('/api/health').expect(200);
     expect(res.body).toEqual({ status: 'ok', db: 'ok', version: '9.9.9' });
+    expect((await request(app).get('/healthz').expect(200)).body).toEqual(res.body);
   });
 
   it('reports a broken database', async () => {
@@ -106,22 +109,41 @@ describe('profiles', () => {
     await request(app).patch('/api/profiles/nope').send({ name: 'A' }).expect(404);
   });
 
-  it('deletes a profile together with its save', async () => {
+  it.each(['anna', ' ANNA ', 'Anna'])('finds the existing Anna for %j', async (name) => {
+    const id = await create({ name: 'Anna', catName: 'Miso', coat: 'ginger' });
+    const res = await request(app).post('/api/profiles').send({ name, catName: 'X' }).expect(200);
+    expect(res.body).toMatchObject({ id, name: 'Anna', catName: 'Miso', coat: 'ginger' });
+    expect(store.listProfiles()).toHaveLength(1);
+  });
+
+  it('ignores case beyond ASCII', async () => {
+    const id = await create({ name: 'Zoë Ångström' });
+    const res = await request(app).post('/api/profiles').send({ name: 'ZOË ÅNGSTRÖM' }).expect(200);
+    expect(res.body.id).toBe(id);
+  });
+
+  it('refuses to rename a player to a name in use, but not to recase their own', async () => {
+    const id = await create({ name: 'Pat' });
+    await create({ name: 'Anna' });
+    const rename = (name: string) => request(app).patch(`/api/profiles/${id}`).send({ name });
+    expect((await rename('ANNA').expect(409)).body.error).toContain('Anna');
+    expect((await rename('PAT').expect(200)).body.name).toBe('PAT');
+    await rename('Kim').expect(200);
+    await request(app).post('/api/profiles').send({ name: 'pat' }).expect(201);
+  });
+
+  it('leaves deletion to the admin panel', async () => {
     const id = await create();
-    await request(app).put(`/api/profiles/${id}/save`).send(played()).expect(200);
-    await request(app).delete(`/api/profiles/${id}`).expect(204);
     await request(app).delete(`/api/profiles/${id}`).expect(404);
-    await request(app).get(`/api/profiles/${id}/save`).expect(404);
-    expect(store.listProfiles()).toEqual([]);
+    expect(store.listProfiles()).toHaveLength(1);
   });
 });
 
 describe('saves', () => {
-  it('starts empty and remembers the profile in a cookie', async () => {
+  it('starts empty', async () => {
     const id = await create();
     const res = await request(app).get(`/api/profiles/${id}/save`).expect(200);
     expect(res.body).toEqual(emptySave());
-    expect(res.headers['set-cookie'][0]).toContain(`treat_time_profile=${id}`);
   });
 
   it('round-trips everything, including the Zen board', async () => {
@@ -156,8 +178,43 @@ describe('saves', () => {
     expect(res.body).toEqual(played());
   });
 
+  it('never brings progress back after a reset', async () => {
+    const id = await create();
+    const put = (body: object) => request(app).put(`/api/profiles/${id}/save`).send(body);
+    await put(played()).expect(200);
+    const res = await request(app).post(`/api/profiles/${id}/reset`).expect(200);
+    const fresh = {
+      ...emptySave(),
+      settings: { muted: true },
+      settingsUpdatedAt: 100,
+      resetEpoch: 1,
+    };
+    expect(res.body).toEqual(fresh);
+    // Another device still holds the old save, with a newer clock.
+    expect((await put({ ...played(), zenUpdatedAt: 1e12 }).expect(200)).body).toEqual(fresh);
+    // So does one that runs an older version of the app and knows nothing about epochs.
+    const { resetEpoch: _, ...legacy } = played();
+    expect((await put(legacy).expect(200)).body).toEqual(fresh);
+    expect((await request(app).get('/api/profiles')).body[0]).toMatchObject({
+      name: 'Pat',
+      highestLevel: 1,
+      totalStars: 0,
+      zenBestScore: 0,
+      scoreAttackBest: 0,
+    });
+    // Progress made since then counts again.
+    const again = { ...played(), resetEpoch: 1 };
+    expect((await put(again).expect(200)).body).toEqual(again);
+    expect(
+      (await request(app).post(`/api/profiles/${id}/reset`).expect(200)).body.resetEpoch,
+    ).toBe(2);
+    await request(app).post('/api/profiles/nope/reset').expect(404);
+  });
+
   it.each([
     ['nothing useful', {}],
+    ['only an epoch', { resetEpoch: 3 }],
+    ['a negative epoch', { ...played(), resetEpoch: -1 }],
     ['negative scores', { ...played(), endless: { ...played().endless, zenBestScore: -1 } }],
     ['four stars', { progress: { highestLevel: 2, levels: { 1: { stars: 4, score: 1 } } } }],
     ['odd level keys', { progress: { highestLevel: 2, levels: { abc: { stars: 1, score: 1 } } } }],
@@ -200,6 +257,14 @@ describe('mergeSaves', () => {
     expect(merged.endless).toEqual({ ...a.endless, longestChain: 14 });
     expect(mergeSaves(b, a).progress).toEqual(merged.progress);
   });
+
+  it('lets the newer epoch win as a whole, in both directions, except for settings', () => {
+    const old = played();
+    const fresh = { ...emptySave(), resetEpoch: 1 };
+    const expected = { ...fresh, settings: old.settings, settingsUpdatedAt: 100 };
+    expect(mergeSaves(old, fresh)).toEqual(expected);
+    expect(mergeSaves(fresh, old)).toEqual(expected);
+  });
 });
 
 describe('files on disk', () => {
@@ -210,13 +275,46 @@ describe('files on disk', () => {
   it('creates the data directory, uses WAL and survives a restart', () => {
     const file = path.join(dir, 'nested', 'treat-time.db');
     const first = new Store(file);
-    const { id } = first.createProfile({ name: 'Pat', catName: 'Mochi', coat: 'tabby' });
+    const { id } = first.findOrCreateProfile({
+      name: 'Pat',
+      catName: 'Mochi',
+      coat: 'tabby',
+    }).profile;
     first.putSave(id, played());
     expect(fs.existsSync(`${file}-wal`)).toBe(true);
     first.close();
     const second = new Store(file);
     expect(second.getSave(id)).toEqual(played());
     second.close();
+  });
+
+  it('upgrades a database from version 1.0, renaming duplicate players', () => {
+    const file = path.join(dir, 'old.db');
+    const old = new Database(file);
+    old.exec(`
+      CREATE TABLE profiles (id TEXT PRIMARY KEY, name TEXT NOT NULL, cat_name TEXT NOT NULL,
+        coat TEXT NOT NULL, created_at INTEGER NOT NULL, last_played_at INTEGER NOT NULL);
+      CREATE TABLE saves (
+        profile_id TEXT PRIMARY KEY REFERENCES profiles(id) ON DELETE CASCADE,
+        highest_level INTEGER NOT NULL, total_stars INTEGER NOT NULL, levels TEXT NOT NULL,
+        zen_best_score INTEGER NOT NULL, zen_best_level INTEGER NOT NULL,
+        score_attack_best INTEGER NOT NULL, longest_chain INTEGER NOT NULL,
+        total_loops INTEGER NOT NULL, settings TEXT NOT NULL,
+        settings_updated_at INTEGER NOT NULL, zen TEXT, zen_updated_at INTEGER NOT NULL,
+        updated_at INTEGER NOT NULL);
+      INSERT INTO profiles VALUES
+        ('a', 'Anna', 'Mochi', 'tabby', 1, 1), ('b', 'ANNA', 'Miso', 'ginger', 2, 2),
+        ('c', 'anna 2', 'Tofu', 'calico', 3, 3), ('d', 'anna', 'Nori', 'calico', 4, 4);
+      INSERT INTO saves VALUES
+        ('a', 4, 6, '{"1":{"stars":3,"score":900}}', 1, 2, 3, 4, 5, '{"muted":true}', 9, NULL, 0, 1);
+      PRAGMA user_version = 1;`);
+    old.close();
+    const upgraded = new Store(file);
+    const names = Object.fromEntries(upgraded.listProfiles().map((p) => [p.id, p.name]));
+    expect(names).toMatchObject({ a: 'Anna', c: 'anna 2' });
+    expect(new Set(Object.values(names).map((n) => n.toLowerCase())).size).toBe(4);
+    expect(upgraded.getSave('a')).toMatchObject({ progress: { highestLevel: 4 }, resetEpoch: 0 });
+    upgraded.close();
   });
 
   it('serves the frontend with sensible fallbacks and caching', async () => {

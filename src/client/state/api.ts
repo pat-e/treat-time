@@ -1,4 +1,6 @@
-import type { ProfileInput, ProfileSummary, SaveData } from '../../server/saveSchema';
+import { describeDevice } from '../../server/device';
+import type { ProfileInput, ProfileSummary, SaveData, Session } from '../../server/saveSchema';
+import { cacheProfile, readDeviceToken, writeDeviceToken } from './storage';
 
 /** `status` is 0 when the server could not be reached at all. */
 export class ApiError extends Error {
@@ -18,12 +20,16 @@ async function request<T>(
 ): Promise<T> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 8000);
+  const headers: Record<string, string> = {};
+  if (body !== undefined) headers['Content-Type'] = 'application/json';
+  const token = readDeviceToken();
+  if (token) headers['X-Device-Token'] = token;
   try {
     let res: Response;
     try {
       res = await fetch(url, {
         method,
-        headers: body === undefined ? undefined : { 'Content-Type': 'application/json' },
+        headers,
         body: body === undefined ? undefined : JSON.stringify(body),
         signal: controller.signal,
         keepalive,
@@ -43,15 +49,34 @@ async function request<T>(
   }
 }
 
+/** Remembers what the server said about this device, for reloads without cookie or server. */
+async function session(answer: Promise<Session>): Promise<Session> {
+  const result = await answer;
+  cacheProfile(result.profile);
+  writeDeviceToken(result.profile ? result.deviceToken : null);
+  return result;
+}
+
+const deviceLabel = (): string =>
+  describeDevice(
+    navigator.userAgent,
+    navigator.maxTouchPoints,
+    window.matchMedia('(display-mode: standalone)').matches,
+  );
+
 const profileUrl = (id: string): string => `/api/profiles/${encodeURIComponent(id)}`;
 
 export const api = {
-  listProfiles: () => request<ProfileSummary[]>('GET', '/api/profiles'),
-  createProfile: (input: ProfileInput) => request<ProfileSummary>('POST', '/api/profiles', input),
+  session: () => session(request<Session>('GET', '/api/session')),
+  /** Plays as an existing profile, or as the one with this name, which is created if needed. */
+  selectProfile: (choice: { profileId: string } | ProfileInput) =>
+    session(
+      request<Session>('POST', '/api/session/select', { ...choice, deviceLabel: deviceLabel() }),
+    ),
+  unlink: () => session(request<Session>('POST', '/api/session/unlink')),
   updateProfile: (id: string, patch: Partial<ProfileInput>) =>
     request<ProfileSummary>('PATCH', profileUrl(id), patch),
-  deleteProfile: (id: string) => request<void>('DELETE', profileUrl(id)),
-  getSave: (id: string) => request<SaveData>('GET', `${profileUrl(id)}/save`),
+  resetProgress: (id: string) => request<SaveData>('POST', `${profileUrl(id)}/reset`),
   putSave: (id: string, save: SaveData, keepalive = false) =>
     request<SaveData>('PUT', `${profileUrl(id)}/save`, save, keepalive),
 };

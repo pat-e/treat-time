@@ -1,5 +1,4 @@
 import {
-  PROFILE_COOKIE,
   emptySave,
   mergeSaves,
   parseSaveInput,
@@ -7,8 +6,8 @@ import {
   type SaveData,
 } from '../../server/saveSchema';
 
-const PROFILE_KEY = 'treat-time:profile';
-const PROFILES_KEY = 'treat-time:profiles';
+const DEVICE_KEY = 'treat-time:device';
+const PROFILE_KEY = 'treat-time:player';
 const saveKey = (id: string): string => `treat-time:save:${id}`;
 
 // Storage can throw (private mode, quota); the server copy still works without it.
@@ -37,29 +36,15 @@ function readJson(key: string): unknown {
   }
 }
 
-export function getActiveProfileId(): string | null {
-  const cookie = document.cookie
-    .split('; ')
-    .find((c) => c.startsWith(`${PROFILE_COOKIE}=`))
-    ?.slice(PROFILE_COOKIE.length + 1);
-  return cookie ? decodeURIComponent(cookie) : read(PROFILE_KEY);
-}
+/** Backup of the HttpOnly device cookie, for the case that Safari drops cookies. */
+export const readDeviceToken = (): string | null => read(DEVICE_KEY);
+export const writeDeviceToken = (token: string | null): void => write(DEVICE_KEY, token);
 
-export function setActiveProfileId(id: string | null): void {
-  write(PROFILE_KEY, id);
-  document.cookie = id
-    ? `${PROFILE_COOKIE}=${encodeURIComponent(id)}; path=/; max-age=31536000; samesite=lax`
-    : `${PROFILE_COOKIE}=; path=/; max-age=0; samesite=lax`;
-}
-
-/** Last known profile list, so the app still opens while the server is unreachable. */
-export function readCachedProfiles(): ProfileSummary[] {
-  const value = readJson(PROFILES_KEY);
-  return Array.isArray(value) ? (value as ProfileSummary[]) : [];
-}
-
-export const cacheProfiles = (profiles: ProfileSummary[]): void =>
-  write(PROFILES_KEY, JSON.stringify(profiles));
+/** Last known player of this device, so the app still opens while the server is unreachable. */
+export const readCachedProfile = (): ProfileSummary | null =>
+  readJson(PROFILE_KEY) as ProfileSummary | null;
+export const cacheProfile = (profile: ProfileSummary | null): void =>
+  write(PROFILE_KEY, profile && JSON.stringify(profile));
 
 export function readLocalSave(id: string): SaveData | null {
   const value = readJson(saveKey(id));

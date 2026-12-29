@@ -1,4 +1,4 @@
-import { emptySave, mergeSaves, type SaveData } from '../../server/saveSchema';
+import { emptySave, mergeSaves, type SaveData, type Session } from '../../server/saveSchema';
 import { ApiError, api } from './api';
 import { readLocalSave, writeLocalSave } from './storage';
 
@@ -7,51 +7,78 @@ export type SyncStatus = 'synced' | 'saving' | 'offline';
 export interface SyncSnapshot {
   save: SaveData;
   status: SyncStatus;
-  /** False until the first answer (or failure) from the server. */
-  ready: boolean;
+  /** Goes up whenever another device's Zen board replaces the one that was open here. */
+  zenRevision: number;
+}
+
+interface Options {
+  profileId: string;
+  /** Save that came with the session, or `null` when the server could not be reached. */
+  remote: SaveData | null;
+  /** Called with every fresh session, e.g. after a device was unlinked or a cat was renamed. */
+  onSession: (session: Session) => void;
 }
 
 const PUSH_DELAY = 400;
 const RETRY_MIN = 2000;
 const RETRY_MAX = 30_000;
+/** `visibilitychange` and `focus` usually arrive together; one refresh is enough. */
+const REFRESH_GAP = 1000;
+
+/** Equal timestamps mean the same Zen board, whatever the order of its keys. */
+const fingerprint = (save: SaveData): string => JSON.stringify({ ...save, zen: null });
 
 /**
  * Keeps one profile's save in memory, in localStorage and on the server. Changes apply at once;
  * uploads are debounced and retried until they arrive, so a Wi-Fi hiccup never costs progress.
+ * Returning to the app fetches the server copy again, to continue where another device stopped.
  */
 export class SaveSync {
+  readonly profileId: string;
+  private readonly onSession: Options['onSession'];
   private snapshot: SyncSnapshot;
   private readonly listeners = new Set<() => void>();
   private timer: ReturnType<typeof setTimeout> | null = null;
   private retryDelay = RETRY_MIN;
+  private lastPull = 0;
   private dirty = false;
+  private wantPull = false;
   private busy = false;
   private stopped = false;
 
-  constructor(
-    readonly profileId: string,
-    private readonly onProfileGone: () => void,
-  ) {
+  constructor({ profileId, remote, onSession }: Options) {
+    this.profileId = profileId;
+    this.onSession = onSession;
     this.snapshot = {
       save: readLocalSave(profileId) ?? emptySave(),
-      status: 'saving',
-      ready: false,
+      status: 'offline',
+      zenRevision: 0,
     };
+    if (remote) {
+      this.lastPull = Date.now();
+      this.adopt(remote);
+    }
   }
 
   start(): void {
     this.stopped = false;
-    window.addEventListener('online', this.retryNow);
+    window.addEventListener('online', this.refresh);
+    window.addEventListener('focus', this.refresh);
     window.addEventListener('pagehide', this.flush);
     document.addEventListener('visibilitychange', this.onVisibility);
-    void this.pull();
+    if (this.snapshot.status === 'offline') {
+      this.wantPull = true;
+      this.schedule(this.retryDelay);
+    } else if (this.dirty) this.schedule(PUSH_DELAY);
   }
 
   stop(): void {
     this.flush();
     this.stopped = true;
     if (this.timer) clearTimeout(this.timer);
-    window.removeEventListener('online', this.retryNow);
+    this.timer = null;
+    window.removeEventListener('online', this.refresh);
+    window.removeEventListener('focus', this.refresh);
     window.removeEventListener('pagehide', this.flush);
     document.removeEventListener('visibilitychange', this.onVisibility);
   }
@@ -72,9 +99,29 @@ export class SaveSync {
     if (this.snapshot.status !== 'offline' || !this.timer) this.schedule(PUSH_DELAY);
   };
 
+  /** Starts over on every device. Needs the server, so it rejects while that is unreachable. */
+  async reset(): Promise<void> {
+    const remote = await api.resetProgress(this.profileId);
+    this.adopt(remote);
+  }
+
   private set(patch: Partial<SyncSnapshot>): void {
     this.snapshot = { ...this.snapshot, ...patch };
     this.listeners.forEach((l) => l());
+  }
+
+  /** Merges the server's copy with this one and notes whether the server still lacks something. */
+  private adopt(remote: SaveData): void {
+    const local = this.snapshot.save;
+    const save = mergeSaves(remote, local);
+    this.dirty = fingerprint(save) !== fingerprint(remote);
+    this.retryDelay = RETRY_MIN;
+    writeLocalSave(this.profileId, save);
+    this.set({
+      save,
+      status: this.dirty ? 'saving' : 'synced',
+      zenRevision: this.snapshot.zenRevision + (save.zenUpdatedAt === local.zenUpdatedAt ? 0 : 1),
+    });
   }
 
   private schedule(delay: number): void {
@@ -82,17 +129,22 @@ export class SaveSync {
     if (this.timer) clearTimeout(this.timer);
     this.timer = setTimeout(() => {
       this.timer = null;
-      void (this.snapshot.ready && this.dirty ? this.push() : this.pull());
+      if (this.busy) this.schedule(PUSH_DELAY);
+      else void (this.dirty && !this.wantPull ? this.push() : this.pull());
     }, delay);
   }
 
-  private readonly retryNow = (): void => {
-    if (this.snapshot.status !== 'synced') this.schedule(0);
+  private readonly refresh = (): void => {
+    if (document.visibilityState === 'hidden') return;
+    if (this.snapshot.status !== 'offline' && Date.now() - this.lastPull < REFRESH_GAP) return;
+    this.lastPull = Date.now();
+    this.wantPull = true;
+    this.schedule(0);
   };
 
   private readonly onVisibility = (): void => {
     if (document.visibilityState === 'hidden') this.flush();
-    else this.retryNow();
+    else this.refresh();
   };
 
   /** Last-chance upload while the page is going away. */
@@ -104,19 +156,21 @@ export class SaveSync {
   };
 
   private async pull(): Promise<void> {
-    if (this.busy || this.stopped) return;
+    if (this.stopped) return;
     this.busy = true;
+    this.wantPull = false;
     try {
-      const remote = await api.getSave(this.profileId);
+      const session = await api.session();
       if (this.stopped) return;
-      const save = mergeSaves(remote, this.snapshot.save);
-      this.dirty = JSON.stringify(save) !== JSON.stringify(remote);
-      this.retryDelay = RETRY_MIN;
-      writeLocalSave(this.profileId, save);
-      this.set({ save, ready: true, status: this.dirty ? 'saving' : 'synced' });
-      if (this.dirty) this.schedule(PUSH_DELAY);
-    } catch (error) {
-      this.fail(error);
+      if (session.profile && session.profile.id === this.profileId) {
+        this.adopt(session.save);
+        if (this.dirty) this.schedule(PUSH_DELAY);
+      } else if (!session.profile && !session.profiles.some((p) => p.id === this.profileId)) {
+        this.forget();
+      }
+      this.onSession(session);
+    } catch {
+      this.fail(true);
     } finally {
       this.busy = false;
     }
@@ -124,34 +178,38 @@ export class SaveSync {
 
   private async push(): Promise<void> {
     if (this.stopped) return;
-    if (this.busy) return this.schedule(PUSH_DELAY);
     this.busy = true;
     this.dirty = false;
     try {
+      // Another device may have contributed; anything changed meanwhile here still wins.
       const remote = await api.putSave(this.profileId, this.snapshot.save);
       if (this.stopped) return;
-      this.retryDelay = RETRY_MIN;
-      // Another device may have contributed; anything changed meanwhile here still wins.
-      const save = mergeSaves(remote, this.snapshot.save);
-      writeLocalSave(this.profileId, save);
-      this.set({ save, status: this.dirty ? 'saving' : 'synced' });
+      this.adopt(remote);
+      if (this.dirty) this.schedule(PUSH_DELAY);
     } catch (error) {
+      if (this.stopped) return;
       this.dirty = true;
-      this.fail(error);
+      // Deleted by the household admin: the next session tells who can play here now.
+      const gone = error instanceof ApiError && error.status === 404;
+      if (gone) {
+        this.wantPull = true;
+        this.schedule(0);
+      } else this.fail(false);
     } finally {
       this.busy = false;
     }
   }
 
-  private fail(error: unknown): void {
+  /** The profile was deleted, so its local copy must not come back with the next upload. */
+  private forget(): void {
+    writeLocalSave(this.profileId, null);
+    this.dirty = false;
+  }
+
+  private fail(pull: boolean): void {
     if (this.stopped) return;
-    if (error instanceof ApiError && error.status === 404) {
-      writeLocalSave(this.profileId, null);
-      this.dirty = false;
-      this.onProfileGone();
-      return;
-    }
-    this.set({ status: 'offline', ready: true });
+    this.wantPull = pull;
+    this.set({ status: 'offline' });
     this.schedule(this.retryDelay);
     this.retryDelay = Math.min(RETRY_MAX, this.retryDelay * 2);
   }

@@ -6,6 +6,7 @@ import { CatMascot, type CatMood } from '../components/CatMascot';
 import { HowToPlay } from '../components/HowToPlay';
 import { Button, IconButton, SpeechBubble } from '../components/ui';
 import type { SyncStatus } from '../state/saveSync';
+import { SettingsModal } from './SettingsModal';
 
 interface Props {
   profile: ProfileSummary;
@@ -13,8 +14,10 @@ interface Props {
   status: SyncStatus;
   onCampaign: () => void;
   onEndless: (mode: 'zen' | 'score') => void;
-  onSwitch: () => void;
   onToggleMute: () => void;
+  onProfile: (profile: ProfileSummary) => void;
+  onSwitch: () => Promise<void>;
+  onReset: () => Promise<void>;
 }
 
 const LINES = ['Purrrr…', 'Treats, please!', 'Scritches accepted.', 'Mrrrow!', 'Is it treat time?'];
@@ -25,10 +28,13 @@ export function HomeScreen({
   status,
   onCampaign,
   onEndless,
-  onSwitch,
   onToggleMute,
+  onProfile,
+  onSwitch,
+  onReset,
 }: Props) {
   const [guide, setGuide] = useState(false);
+  const [settings, setSettings] = useState(false);
   const [pets, setPets] = useState(0);
   const { highestLevel } = save.progress;
   const { endless } = save;
@@ -44,13 +50,13 @@ export function HomeScreen({
   return (
     <main className="screen home">
       <header className="topbar">
-        <button type="button" className="profile-chip" onClick={onSwitch}>
+        <button type="button" className="profile-chip" onClick={() => setSettings(true)}>
           <span className="avatar">
             <CatMascot coat={profile.coat} portrait />
           </span>
           <span>
             <b>{profile.name}</b>
-            <small>Switch profile</small>
+            <small>with {profile.catName}</small>
           </span>
         </button>
         <span className="spacer" />
@@ -60,6 +66,7 @@ export function HomeScreen({
           onClick={onToggleMute}
         />
         <IconButton icon="help" label="How to play" onClick={() => setGuide(true)} />
+        <IconButton icon="gear" label="Settings" onClick={() => setSettings(true)} />
       </header>
 
       <h1 className="logo" aria-label="Treat Time">
@@ -135,6 +142,17 @@ export function HomeScreen({
         </span>
       </footer>
       {guide && <HowToPlay onClose={() => setGuide(false)} />}
+      {settings && (
+        <SettingsModal
+          profile={profile}
+          muted={save.settings.muted}
+          onToggleMute={onToggleMute}
+          onProfile={onProfile}
+          onSwitch={onSwitch}
+          onReset={onReset}
+          onClose={() => setSettings(false)}
+        />
+      )}
     </main>
   );
 }

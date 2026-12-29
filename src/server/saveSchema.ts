@@ -6,7 +6,6 @@
 export const COATS = ['tuxedo', 'tabby', 'calico', 'ginger', 'snowball'] as const;
 export type Coat = (typeof COATS)[number];
 
-export const PROFILE_COOKIE = 'treat_time_profile';
 export const MAX_NAME_LENGTH = 20;
 export const DEFAULT_CAT_NAME = 'Mochi';
 export const MAX_LEVEL = 1_000_000;
@@ -35,6 +34,8 @@ export interface SaveData {
   zen: ZenSnapshot | null;
   /** Client clock (ms) of the last Zen change; the newer snapshot wins when saves are merged. */
   zenUpdatedAt: number;
+  /** Counts progress resets. Progress from an older epoch is never merged into a newer one. */
+  resetEpoch: number;
 }
 
 export interface ZenSnapshot {
@@ -55,6 +56,18 @@ export interface ProfileSummary {
   scoreAttackBest: number;
 }
 
+/** Answer of every `/api/session` endpoint: who plays on this device, or who could. */
+export type Session =
+  | { profile: ProfileSummary; save: SaveData; deviceToken: string }
+  | { profile: null; profiles: ProfileSummary[] };
+
+export interface AdminProfile extends ProfileSummary {
+  zenBestLevel: number;
+  /** Last game or last visit of a linked device, whichever is newer. */
+  lastActiveAt: number;
+  devices: { label: string; createdAt: string; lastSeenAt: string }[];
+}
+
 export class ValidationError extends Error {}
 
 export function emptySave(): SaveData {
@@ -71,6 +84,7 @@ export function emptySave(): SaveData {
     settingsUpdatedAt: 0,
     zen: null,
     zenUpdatedAt: 0,
+    resetEpoch: 0,
   };
 }
 
@@ -104,15 +118,18 @@ function asOneOf<T>(value: unknown, options: readonly T[], path: string): T {
   return value as T;
 }
 
-export function parseName(value: unknown, path: string): string {
+export function parseName(value: unknown, path: string, max = MAX_NAME_LENGTH): string {
   if (typeof value !== 'string') throw new ValidationError(`${path} must be a string`);
   const name = value.replace(/[\u0000-\u001f\u007f]/g, '').replace(/\s+/g, ' ').trim();
   if (name.length === 0) throw new ValidationError(`${path} must not be empty`);
-  if ([...name].length > MAX_NAME_LENGTH) {
-    throw new ValidationError(`${path} must be at most ${MAX_NAME_LENGTH} characters`);
+  if ([...name].length > max) {
+    throw new ValidationError(`${path} must be at most ${max} characters`);
   }
   return name;
 }
+
+/** Names that differ only in upper and lower case belong to the same player. */
+export const nameKey = (name: string): string => name.normalize('NFKC').toLowerCase();
 
 export const parseCoat = (value: unknown): Coat => asOneOf(value, COATS, 'coat');
 
@@ -205,6 +222,7 @@ export function parseZen(value: unknown): ZenSnapshot | null {
   };
 }
 
+/** A missing `resetEpoch` counts as 0, i.e. as progress from before the first reset. */
 export type SaveInput = Partial<SaveData>;
 
 /** Validates a full or partial save. Unknown fields are dropped; omitted sections stay omitted. */
@@ -251,6 +269,7 @@ export function parseSaveInput(body: unknown): SaveInput {
   if (Object.keys(out).length === 0) {
     throw new ValidationError('body must contain progress, endless, settings or zen');
   }
+  out.resetEpoch = asInt(o.resetEpoch ?? 0, 'resetEpoch');
   return out;
 }
 
@@ -259,8 +278,21 @@ export function parseSaveInput(body: unknown): SaveInput {
 /**
  * Combines two saves without ever losing progress: records keep their best value, while settings
  * and the Zen board follow whichever side changed last. Ties go to `incoming`.
+ *
+ * After a reset the two sides are in different epochs. Their progress is not comparable then, so
+ * the newer epoch replaces the older one as a whole. Only the settings are still merged.
  */
 export function mergeSaves(base: SaveData, incoming: SaveInput): SaveData {
+  const settingsAt = incoming.settingsUpdatedAt ?? 0;
+  const useSettings = incoming.settings !== undefined && settingsAt >= base.settingsUpdatedAt;
+  const settings = {
+    settings: useSettings ? incoming.settings! : base.settings,
+    settingsUpdatedAt: useSettings ? settingsAt : base.settingsUpdatedAt,
+  };
+  const resetEpoch = incoming.resetEpoch ?? 0;
+  if (resetEpoch < base.resetEpoch) return { ...base, ...settings };
+  if (resetEpoch > base.resetEpoch) return { ...emptySave(), ...incoming, ...settings };
+
   const levels = { ...base.progress.levels };
   for (const [key, result] of Object.entries(incoming.progress?.levels ?? {})) {
     const old = levels[key];
@@ -275,8 +307,6 @@ export function mergeSaves(base: SaveData, incoming: SaveInput): SaveData {
   for (const key of Object.keys(endless) as (keyof SaveData['endless'])[]) {
     endless[key] = Math.max(endless[key], incoming.endless?.[key] ?? 0);
   }
-  const settingsAt = incoming.settingsUpdatedAt ?? 0;
-  const useSettings = incoming.settings !== undefined && settingsAt >= base.settingsUpdatedAt;
   const zenAt = incoming.zenUpdatedAt ?? 0;
   const useZen = incoming.zen !== undefined && zenAt >= base.zenUpdatedAt;
   return {
@@ -285,10 +315,10 @@ export function mergeSaves(base: SaveData, incoming: SaveInput): SaveData {
       levels,
     },
     endless,
-    settings: useSettings ? incoming.settings! : base.settings,
-    settingsUpdatedAt: useSettings ? settingsAt : base.settingsUpdatedAt,
+    ...settings,
     zen: useZen ? incoming.zen! : base.zen,
     zenUpdatedAt: useZen ? zenAt : base.zenUpdatedAt,
+    resetEpoch,
   };
 }
 

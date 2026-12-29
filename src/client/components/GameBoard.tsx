@@ -175,6 +175,9 @@ function TurnEffects({ turn, board }: { turn: TurnResult; board: Board }) {
   );
 }
 
+/** Larger treats would make swipes tiring on tablets and look clumsy on big monitors. */
+const MAX_CELL = 114;
+
 export function GameBoard({ view, disabled, hint, onAction, onSelection }: Props) {
   const { board } = view;
   const frameRef = useRef<HTMLDivElement>(null);
@@ -200,7 +203,7 @@ export function GameBoard({ view, disabled, hint, onAction, onSelection }: Props
     const measure = (): void => {
       const size = Math.min(frame.clientWidth / board.cols, frame.clientHeight / board.rows);
       // Tolerate the sub-pixel rounding of the aspect ratio.
-      setCell(Math.max(24, Math.floor(size + 0.1)));
+      setCell(Math.min(MAX_CELL, Math.max(24, Math.floor(size + 0.1))));
     };
     measure();
     const observer = new ResizeObserver(measure);
@@ -379,7 +382,10 @@ export function GameBoard({ view, disabled, hint, onAction, onSelection }: Props
     <div
       className="board-frame"
       ref={frameRef}
-      style={{ aspectRatio: `${board.cols} / ${board.rows}` }}
+      style={{
+        aspectRatio: `${board.cols} / ${board.rows}`,
+        maxWidth: board.cols * MAX_CELL,
+      }}
     >
       <div
         ref={boardRef}

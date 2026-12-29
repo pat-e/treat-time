@@ -1,21 +1,20 @@
-import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 'react';
-import { MAX_LEVEL, type ProfileSummary, type SaveData } from '../server/saveSchema';
+import { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
+import {
+  MAX_LEVEL,
+  type ProfileSummary,
+  type SaveData,
+  type Session,
+} from '../server/saveSchema';
 import { sound } from './audio/sound';
 import { CatMascot } from './components/CatMascot';
 import { CampaignScreen } from './screens/CampaignScreen';
 import { EndlessScreen } from './screens/EndlessScreen';
 import { HomeScreen } from './screens/HomeScreen';
 import { MapScreen } from './screens/MapScreen';
-import { ProfileScreen } from './screens/ProfileScreen';
+import { PlayerScreen } from './screens/PlayerScreen';
 import { api } from './state/api';
 import { SaveSync } from './state/saveSync';
-import {
-  cacheProfiles,
-  getActiveProfileId,
-  readCachedProfiles,
-  setActiveProfileId,
-  writeLocalSave,
-} from './state/storage';
+import { cacheProfile, readCachedProfile } from './state/storage';
 
 function Loading() {
   return (
@@ -26,50 +25,79 @@ function Loading() {
   );
 }
 
-export function App() {
-  const [profiles, setProfiles] = useState<ProfileSummary[] | null>(null);
-  const [offline, setOffline] = useState(false);
-  const [activeId, setActiveId] = useState(getActiveProfileId);
+type View =
+  | { name: 'loading' }
+  | { name: 'picking'; profiles: ProfileSummary[]; offline: boolean }
+  /** `remote` is null when the app was opened without a connection to the server. */
+  | { name: 'playing'; profile: ProfileSummary; remote: SaveData | null };
 
-  const refresh = useCallback(async (): Promise<void> => {
-    try {
-      const list = await api.listProfiles();
-      cacheProfiles(list);
-      setProfiles(list);
-      setOffline(false);
-    } catch {
-      setProfiles(readCachedProfiles());
-      setOffline(true);
-    }
+export function App() {
+  const [view, setView] = useState<View>({ name: 'loading' });
+
+  const showSession = useCallback((session: Session): void => {
+    setView(
+      session.profile
+        ? { name: 'playing', profile: session.profile, remote: session.save }
+        : { name: 'picking', profiles: session.profiles, offline: false },
+    );
   }, []);
-  useEffect(() => void refresh(), [refresh]);
+
+  const load = useCallback(async (): Promise<void> => {
+    try {
+      showSession(await api.session());
+    } catch {
+      const profile = readCachedProfile();
+      setView((v) => {
+        if (v.name === 'playing') return v;
+        if (profile) return { name: 'playing', profile, remote: null };
+        return { name: 'picking', profiles: v.name === 'picking' ? v.profiles : [], offline: true };
+      });
+    }
+  }, [showSession]);
+  useEffect(() => void load(), [load]);
   useEffect(() => sound.attachUnlock(), []);
 
-  const select = useCallback((id: string | null) => {
-    setActiveProfileId(id);
-    setActiveId(id);
-  }, []);
-  const leave = useCallback(() => {
-    select(null);
-    void refresh();
-  }, [select, refresh]);
+  // The list of players may have changed on another device. While playing, SaveSync takes over.
+  const picking = view.name === 'picking';
+  useEffect(() => {
+    if (!picking) return;
+    const refresh = (): void => {
+      if (document.visibilityState === 'visible') void load();
+    };
+    window.addEventListener('focus', refresh);
+    document.addEventListener('visibilitychange', refresh);
+    return () => {
+      window.removeEventListener('focus', refresh);
+      document.removeEventListener('visibilitychange', refresh);
+    };
+  }, [picking, load]);
 
-  if (!profiles) return <Loading />;
-  const active = profiles.find((p) => p.id === activeId);
-  if (active) return <Player key={active.id} profile={active} onLeave={leave} />;
-  return (
-    <ProfileScreen
-      profiles={profiles}
-      offline={offline}
-      onSelect={select}
-      onRetry={() => void refresh()}
-      onChange={(list) => {
-        for (const p of profiles) if (!list.some((q) => q.id === p.id)) writeLocalSave(p.id, null);
-        cacheProfiles(list);
-        setProfiles(list);
-      }}
-    />
-  );
+  switch (view.name) {
+    case 'loading':
+      return <Loading />;
+    case 'picking':
+      return (
+        <PlayerScreen
+          profiles={view.profiles}
+          offline={view.offline}
+          onSession={showSession}
+          onRetry={() => void load()}
+        />
+      );
+    case 'playing':
+      return (
+        <Player
+          key={view.profile.id}
+          profile={view.profile}
+          remote={view.remote}
+          onSession={showSession}
+          onProfile={(profile) => {
+            cacheProfile(profile);
+            setView((v) => (v.name === 'playing' ? { ...v, profile } : v));
+          }}
+        />
+      );
+  }
 }
 
 type Screen =
@@ -78,14 +106,28 @@ type Screen =
   | { name: 'level'; level: number }
   | { name: 'endless'; mode: 'zen' | 'score' };
 
-function Player({ profile, onLeave }: { profile: ProfileSummary; onLeave: () => void }) {
-  const sync = useMemo(() => new SaveSync(profile.id, onLeave), [profile.id, onLeave]);
+interface PlayerProps {
+  profile: ProfileSummary;
+  remote: SaveData | null;
+  onSession: (session: Session) => void;
+  onProfile: (profile: ProfileSummary) => void;
+}
+
+function Player({ profile, remote, onSession, onProfile }: PlayerProps) {
+  const [sync] = useState(() => new SaveSync({ profileId: profile.id, remote, onSession }));
   useEffect(() => {
     sync.start();
     return () => sync.stop();
   }, [sync]);
-  const { save, status, ready } = useSyncExternalStore(sync.subscribe, sync.getSnapshot);
+  const { save, status, zenRevision } = useSyncExternalStore(sync.subscribe, sync.getSnapshot);
   const [screen, setScreen] = useState<Screen>({ name: 'home' });
+
+  // After a reset, possibly on another device, a running game must not bring old records back.
+  const [epoch, setEpoch] = useState(save.resetEpoch);
+  if (epoch !== save.resetEpoch) {
+    setEpoch(save.resetEpoch);
+    setScreen({ name: 'home' });
+  }
 
   useEffect(() => sound.setMuted(save.settings.muted), [save.settings.muted]);
 
@@ -114,9 +156,6 @@ function Player({ profile, onLeave }: { profile: ProfileSummary; onLeave: () => 
       };
     });
 
-  // Resuming Zen needs the newest board, so wait for the first sync (or for it to fail).
-  if (!ready) return <Loading />;
-
   const home = (): void => setScreen({ name: 'home' });
   switch (screen.name) {
     case 'home':
@@ -127,8 +166,10 @@ function Player({ profile, onLeave }: { profile: ProfileSummary; onLeave: () => 
           status={status}
           onCampaign={() => setScreen({ name: 'map' })}
           onEndless={(mode) => setScreen({ name: 'endless', mode })}
-          onSwitch={onLeave}
           onToggleMute={toggleMute}
+          onProfile={onProfile}
+          onSwitch={async () => onSession(await api.unlink())}
+          onReset={() => sync.reset()}
         />
       );
     case 'map':
@@ -156,7 +197,8 @@ function Player({ profile, onLeave }: { profile: ProfileSummary; onLeave: () => 
     case 'endless':
       return (
         <EndlessScreen
-          key={screen.mode}
+          // A board that was continued on another device replaces the one that is open here.
+          key={screen.mode === 'zen' ? `zen-${zenRevision}` : 'score'}
           profile={profile}
           save={save}
           mode={screen.mode}
