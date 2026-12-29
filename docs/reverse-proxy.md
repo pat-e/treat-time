@@ -26,13 +26,14 @@ location / {
 
 ## Add to Home Screen (iPhone & iPad)
 
-1. Open your Treat Time address in **Safari**.
-2. Tap **Share**, then **Add to Home Screen**, then **Add**.
-3. Start the game from its new icon and tap your name.
+1. Open your Treat Time address in **Safari** (not inside another app's built-in browser).
+2. Tap the **Share** button (the square with an upward arrow — bottom toolbar on iPhone, top-right next to the address bar on iPad; on newer iOS layouts, tap **`•••`** first if the Share icon is hidden).
+3. **Scroll down** the Share menu, tap **Add to Home Screen**, and then tap **Add** in the top-right corner.
+4. Launch **Treat Time** from the new Home Screen icon and tap your name.
 
-iOS may keep Safari and the Home Screen app apart, so the app can ask "Who's playing?" once more even if Safari already knew you. Your progress is there as soon as you tap your name.
+iOS keeps Safari tabs and Home Screen apps in separate storage, so the installed icon may ask "Who's playing?" once even if Safari already remembered you. Your progress is synced right back as soon as you tap your name.
 
-Choose the final address before you install: an icon added from `http://<your-server-ip>:8080` stays on that address.
+Choose the final address (such as your HTTPS domain) before you install: an icon added from `http://<your-server-ip>:8080` stays on that address.
 
 ## Health check
 

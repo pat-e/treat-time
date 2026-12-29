@@ -29,6 +29,8 @@ Then open:
 - **Game:** `http://<your-server-ip>:8080`
 - **Admin:** `http://<your-server-ip>:8080/admin`
 
+**Install on iPhone or iPad:** Open your Treat Time address in **Safari**, tap **Share** (the square with an upward arrow), scroll down, and tap **Add to Home Screen → Add**. See [Reverse proxy & Home Screen](docs/reverse-proxy.md#add-to-home-screen-iphone--ipad) for HTTPS and details.
+
 Every setting has a default, so no `.env` file is required. To protect `/admin` with a password or change the port, copy `.env.example` to `.env`, edit it, and run `docker compose up -d` again. All savegames live in `./data`.
 
 ## Documentation
