@@ -41,6 +41,13 @@ iOS keeps Safari tabs and Home Screen apps in separate storage, so the installed
 2. Open the browser menu (**`⋮`** or **Settings**) and tap **Install app** / **Add to Home screen** (or **Install and create shortcut → Install**, depending on the browser).
 3. Launch **Treat Time** from your Home Screen or app drawer.
 
+**Swipes near the edge of the screen:** Android goes back when you swipe in from the left or right edge. Two things keep this from ending your game:
+
+- **Settings → Edge-swipe safety margin** adds space on both sides of the board. It is on by default on Android, off everywhere else, and saved per device.
+- During a puzzle, Back is ignored and a short message appears. Use the **←** button to leave. On the campaign map, Back leads to the home screen.
+
+Swiping up from the bottom works as usual.
+
 Choose the final address (such as your HTTPS domain) before you install: an icon added from `http://<your-server-ip>:8080` stays on that address.
 
 ## Health check

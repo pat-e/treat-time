@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useState, useSyncExternalStore, type ReactElement } from 'react';
 import { MAX_LEVEL, type ProfileSummary, type SaveData } from '../server/saveSchema';
 import { sound } from './audio/sound';
 import { CatMascot } from './components/CatMascot';
+import { Toast } from './components/ui';
 import { CampaignScreen } from './screens/CampaignScreen';
 import { EndlessScreen } from './screens/EndlessScreen';
 import { HomeScreen } from './screens/HomeScreen';
@@ -10,6 +11,7 @@ import { PlayerScreen } from './screens/PlayerScreen';
 import { api, type ClientSession } from './state/api';
 import { isStandalone } from './state/platform';
 import { SaveSync } from './state/saveSync';
+import { ScreenHistory } from './state/screenHistory';
 import { cacheProfile, readCachedProfile, readServerUrl } from './state/storage';
 
 function Loading() {
@@ -29,6 +31,8 @@ type View =
 
 export function App() {
   const [view, setView] = useState<View>({ name: 'loading' });
+  const [screens] = useState(() => new ScreenHistory());
+  useEffect(() => screens.start(), [screens]);
 
   const showSession = useCallback((session: ClientSession): void => {
     setView(
@@ -96,6 +100,7 @@ export function App() {
           key={view.profile.id}
           profile={view.profile}
           remote={view.remote}
+          screens={screens}
           onSession={showSession}
           onProfile={(profile) => {
             cacheProfile(profile);
@@ -115,11 +120,14 @@ type Screen =
 interface PlayerProps {
   profile: ProfileSummary;
   remote: SaveData | null;
+  screens: ScreenHistory;
   onSession: (session: ClientSession) => void;
   onProfile: (profile: ProfileSummary) => void;
 }
 
-function Player({ profile, remote, onSession, onProfile }: PlayerProps) {
+const TOAST_MS = 2200;
+
+function Player({ profile, remote, screens, onSession, onProfile }: PlayerProps) {
   const [sync] = useState(() => new SaveSync({ profileId: profile.id, remote, onSession }));
   useEffect(() => {
     sync.start();
@@ -134,6 +142,26 @@ function Player({ profile, remote, onSession, onProfile }: PlayerProps) {
     setEpoch(save.resetEpoch);
     setScreen({ name: 'home' });
   }
+
+  /** Counts ignored Back swipes, so that another one starts the toast again. 0 hides it. */
+  const [ignored, setIgnored] = useState(0);
+  useEffect(
+    () =>
+      screens.listen({
+        onHome: () => setScreen({ name: 'home' }),
+        onIgnored: () => setIgnored((n) => n + 1),
+      }),
+    [screens],
+  );
+  useEffect(() => {
+    screens.show(screen.name);
+    setIgnored(0);
+  }, [screens, screen.name]);
+  useEffect(() => {
+    if (ignored === 0) return;
+    const timer = setTimeout(() => setIgnored(0), TOAST_MS);
+    return () => clearTimeout(timer);
+  }, [ignored]);
 
   useEffect(() => sound.setMuted(save.settings.muted), [save.settings.muted]);
 
@@ -163,56 +191,64 @@ function Player({ profile, remote, onSession, onProfile }: PlayerProps) {
     });
 
   const home = (): void => setScreen({ name: 'home' });
-  switch (screen.name) {
-    case 'home':
-      return (
-        <HomeScreen
-          profile={profile}
-          save={save}
-          status={status}
-          onCampaign={() => setScreen({ name: 'map' })}
-          onEndless={(mode) => setScreen({ name: 'endless', mode })}
-          onToggleMute={toggleMute}
-          onProfile={onProfile}
-          onSwitch={async () => onSession(await api.unlink())}
-          onReset={() => sync.reset()}
-          onServerChange={() => sync.reload()}
-        />
-      );
-    case 'map':
-      return (
-        <MapScreen
-          save={save}
-          focus={screen.focus}
-          onPlay={(level) => setScreen({ name: 'level', level })}
-          onBack={home}
-        />
-      );
-    case 'level':
-      return (
-        <CampaignScreen
-          key={screen.level}
-          profile={profile}
-          save={save}
-          level={screen.level}
-          onWin={recordWin}
-          onNext={() => setScreen({ name: 'level', level: screen.level + 1 })}
-          onMap={() => setScreen({ name: 'map', focus: screen.level })}
-          onToggleMute={toggleMute}
-        />
-      );
-    case 'endless':
-      return (
-        <EndlessScreen
-          // A board that was continued on another device replaces the one that is open here.
-          key={screen.mode === 'zen' ? `zen-${zenRevision}` : 'score'}
-          profile={profile}
-          save={save}
-          mode={screen.mode}
-          updateSave={sync.update}
-          onBack={home}
-          onToggleMute={toggleMute}
-        />
-      );
-  }
+  const renderScreen = (): ReactElement => {
+    switch (screen.name) {
+      case 'home':
+        return (
+          <HomeScreen
+            profile={profile}
+            save={save}
+            status={status}
+            onCampaign={() => setScreen({ name: 'map' })}
+            onEndless={(mode) => setScreen({ name: 'endless', mode })}
+            onToggleMute={toggleMute}
+            onProfile={onProfile}
+            onSwitch={async () => onSession(await api.unlink())}
+            onReset={() => sync.reset()}
+            onServerChange={() => sync.reload()}
+          />
+        );
+      case 'map':
+        return (
+          <MapScreen
+            save={save}
+            focus={screen.focus}
+            onPlay={(level) => setScreen({ name: 'level', level })}
+            onBack={home}
+          />
+        );
+      case 'level':
+        return (
+          <CampaignScreen
+            key={screen.level}
+            profile={profile}
+            save={save}
+            level={screen.level}
+            onWin={recordWin}
+            onNext={() => setScreen({ name: 'level', level: screen.level + 1 })}
+            onMap={() => setScreen({ name: 'map', focus: screen.level })}
+            onToggleMute={toggleMute}
+          />
+        );
+      case 'endless':
+        return (
+          <EndlessScreen
+            // A board that was continued on another device replaces the one that is open here.
+            key={screen.mode === 'zen' ? `zen-${zenRevision}` : 'score'}
+            profile={profile}
+            save={save}
+            mode={screen.mode}
+            updateSave={sync.update}
+            onBack={home}
+            onToggleMute={toggleMute}
+          />
+        );
+    }
+  };
+  return (
+    <>
+      {renderScreen()}
+      {ignored > 0 && <Toast key={ignored}>Back swipe ignored — use ← to leave</Toast>}
+    </>
+  );
 }

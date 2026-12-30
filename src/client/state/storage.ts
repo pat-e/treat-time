@@ -12,6 +12,7 @@ const PROFILE_KEY = 'treat-time:player';
 const PROFILES_KEY = 'treat-time:players';
 const SERVER_KEY = 'treat-time:server';
 const RELINK_KEY = 'treat-time:relink';
+const EDGE_MARGIN_KEY = 'treat-time:edge-margin';
 const saveKey = (id: string): string => `treat-time:save:${id}`;
 
 // Storage can throw (private mode, quota); the server copy still works without it.
@@ -49,6 +50,13 @@ export const readCachedProfile = (): ProfileSummary | null =>
   readJson(PROFILE_KEY) as ProfileSummary | null;
 export const cacheProfile = (profile: ProfileSummary | null): void =>
   write(PROFILE_KEY, profile && JSON.stringify(profile));
+
+/** Space for Android's Back gesture beside the board, or `null` if nobody chose anything yet. */
+export function readEdgeMargin(): boolean | null {
+  const value = read(EDGE_MARGIN_KEY);
+  return value === null ? null : value === 'on';
+}
+export const writeEdgeMargin = (on: boolean): void => write(EDGE_MARGIN_KEY, on ? 'on' : 'off');
 
 export function readLocalSave(id: string): SaveData | null {
   const value = readJson(saveKey(id));

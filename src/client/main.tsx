@@ -2,8 +2,11 @@ import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { App } from './App';
 import { CatMascot } from './components/CatMascot';
+import { applyEdgeMargin } from './state/edgeMargin';
 import { isStandalone } from './state/platform';
 import './styles/main.css';
+
+applyEdgeMargin();
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

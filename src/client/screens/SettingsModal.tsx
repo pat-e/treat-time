@@ -2,8 +2,9 @@ import { useState } from 'react';
 import type { ProfileSummary } from '../../server/saveSchema';
 import { CatMascot } from '../components/CatMascot';
 import { PlayerForm, messageOf } from '../components/PlayerForm';
-import { Button, Modal } from '../components/ui';
+import { Button, Modal, Switch } from '../components/ui';
 import { api } from '../state/api';
+import { edgeMarginEnabled, setEdgeMargin } from '../state/edgeMargin';
 import { isStandalone } from '../state/platform';
 import type { SyncStatus } from '../state/saveSync';
 import { readServerUrl } from '../state/storage';
@@ -26,6 +27,7 @@ export function SettingsModal(props: Props) {
   const { profile, muted, status, onToggleMute, onProfile, onSwitch, onReset } = props;
   const { onServerChange, onClose } = props;
   const [page, setPage] = useState<'main' | 'reset' | 'confirm'>('main');
+  const [edgeMargin, setMargin] = useState(edgeMarginEnabled);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -93,16 +95,9 @@ export function SettingsModal(props: Props) {
   return (
     <Modal title="Settings" onClose={onClose} className="settings">
       <section>
-        <button
-          type="button"
-          role="switch"
-          aria-checked={!muted}
-          className="switch"
-          onClick={onToggleMute}
-        >
+        <Switch on={!muted} onClick={onToggleMute}>
           Sound
-          <i aria-hidden="true" />
-        </button>
+        </Switch>
       </section>
       <section>
         <h3>You and your cat</h3>
@@ -117,6 +112,21 @@ export function SettingsModal(props: Props) {
       </section>
       <section>
         <h3>This device</h3>
+        <div>
+          <Switch
+            on={edgeMargin}
+            onClick={() => {
+              setEdgeMargin(!edgeMargin);
+              setMargin(!edgeMargin);
+            }}
+          >
+            Edge-swipe safety margin
+          </Switch>
+          <p className="hint-text">
+            Adds extra space on the left and right of the board so Android’s edge Back gesture
+            doesn’t trigger mid-swipe.
+          </p>
+        </div>
         <Button tone="sky" disabled={busy} onClick={() => void attempt(onSwitch)}>
           Switch Player
         </Button>

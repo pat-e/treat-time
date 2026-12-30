@@ -63,6 +63,23 @@ export function IconButton({
   );
 }
 
+export function Switch({
+  children,
+  on,
+  onClick,
+}: {
+  children: ReactNode;
+  on: boolean;
+  onClick: () => void;
+}) {
+  return (
+    <button type="button" role="switch" aria-checked={on} className="switch" onClick={onClick}>
+      {children}
+      <i aria-hidden="true" />
+    </button>
+  );
+}
+
 export function Modal({
   title,
   onClose,
@@ -173,6 +190,15 @@ export function ObjectiveChip({ objective }: { objective: Objective }) {
         <ObjectiveArt o={objective} />
       </span>
       {left <= 0 ? <Icon name="check" /> : <b key={left}>{left}</b>}
+    </div>
+  );
+}
+
+/** A short message that never gets in the way of a finger. */
+export function Toast({ children }: { children: ReactNode }) {
+  return (
+    <div className="toast" role="status">
+      {children}
     </div>
   );
 }

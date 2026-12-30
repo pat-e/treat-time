@@ -38,6 +38,8 @@ All players of the device are uploaded. If a name already exists on the server, 
 
 To update, install the newer APK over the old one. If Android reports a conflict with an existing package, the release was signed with a different key ([see below](#android-signing-key)). Connect a home server first, then uninstall the old app and install the new one.
 
+The app has the same protection against accidental Back swipes as the [web app](reverse-proxy.md#android-chrome--edge--firefox--samsung-internet): **Settings → Edge-swipe safety margin** (on by default on Android), and Back is ignored during a puzzle. On Android 10 and newer, it also asks the system to leave swipes at the middle of both edges to the game.
+
 ## Install on iPhone & iPad
 
 > [!WARNING]

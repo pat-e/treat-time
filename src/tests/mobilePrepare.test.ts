@@ -48,6 +48,19 @@ describe('native project patches', () => {
     expect(styles.match(/statusBarColor">#fff6e3</g)).toHaveLength(1);
   });
 
+  it('keep the Back gesture of Android away from the board', () => {
+    const file = 'app/src/main/java/com/getcapacitor/myapp/MainActivity.java';
+    const activity = patched(prepare.patchMainActivity, android(file));
+    // Capacitor has already put the app id there.
+    expect(activity).toMatch(/^package com\.getcapacitor\.myapp;\n/);
+    expect(activity.match(/^public class MainActivity extends BridgeActivity \{$/gm)).toHaveLength(1);
+    expect(activity).toContain('Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q');
+    expect(activity).toContain('view.setSystemGestureExclusionRects(');
+    expect(activity).toContain('EXCLUSION_HEIGHT_DP = 200;');
+    expect(activity).toContain('webView.goBack();');
+    expect(activity).not.toMatch(/immersive|SYSTEM_UI_FLAG|WindowInsetsController/i);
+  });
+
   it('set privacy keys, orientations and the version on iOS', () => {
     const plist = patched(prepare.patchInfoPlist, ios('App/App/Info.plist'));
     expect(plist).toMatch(/<key>ITSAppUsesNonExemptEncryption<\/key>\s*<false\/>/);
@@ -62,6 +75,7 @@ describe('native project patches', () => {
 
   it('fail when the template looks different', () => {
     expect(() => prepare.patchManifest('<manifest/>')).toThrow('Cannot patch');
+    expect(() => prepare.patchMainActivity('class MainActivity {}')).toThrow('Cannot patch');
     expect(() => prepare.patchGradle('android {}', version)).toThrow('Cannot patch');
   });
 });
